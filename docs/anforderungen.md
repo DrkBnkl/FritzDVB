@@ -40,7 +40,7 @@ Die FRITZ!Box liefert pro Client-IP nur einen RTSP-Stream. Ein zweiter Stream zu
 
 ## Timeshift, „Von Anfang an“, Mediathek
 
-- **Timeshift (`TimeshiftBufferManager`):** Der Live-Player schreibt den Stream parallel in segmentierte TS-Dateien (max. 4 GB je Segment). Bei Pause oder Rücksprung übernimmt ein zweiter Player die Wiedergabe aus dem Puffer, der Live-Player läuft stumm weiter. Pufferlänge: 30, 60, 90 oder 120 min.
+- **Timeshift (`TimeshiftBufferManager`):** Der Live-Player schreibt den Stream parallel in segmentierte TS-Dateien (max. 4 GB je Segment). Bei Pause oder Rücksprung übernimmt ein zweiter Player die Wiedergabe aus dem Puffer, der Live-Player läuft stumm weiter. Pufferlänge: 30, 60, 90 oder 120 min. VLC legt die Mitschnittdatei erst nach bis zu 30 s (bzw. 20 MiB) an und schreibt dann alles seit Mitschnittbeginn hinein. Eine Pause davor wird vorgemerkt: Ton aus, Standbild (`freezeFrame`) über dem Live-Bild; sobald die Datei vorliegt, übernimmt die Wiedergabe aus dem Puffer ab dem Zeitpunkt der Pause.
 - **Spulen (`ProgressiveJump`):** Schrittweite wächst mit wiederholtem Tastendruck: 10 s, 30 s, 1 min, 3 min, 5 min, danach je +5 min.
 - **Von Anfang an (`HLSReplayPlayerView`):** Für Sender aus `PublicHLSChannels` wird auf den offiziellen HLS-Livestream gewechselt und per `AVPlayerItem.seek(to:)` anhand von `EXT-X-PROGRAM-DATE-TIME` zum Sendungsbeginn gesprungen.
 - **Mediathek (`MediathekSearchClient`, `MediathekSearchResultsView`, `MediathekPlayer`):** Abfrage der MediathekViewWeb-API (`/api/query`) nach Titel/Thema und Sender. Untertitel in TTML/EBU-TT-D und WebVTT werden mit `SubtitleParser` gelesen.
@@ -55,10 +55,10 @@ Die FRITZ!Box liefert pro Client-IP nur einen RTSP-Stream. Ein zweiter Stream zu
 | Hoch (Klick oder Wischen) / `↑` | Senderliste |
 | Runter (Klick oder Wischen) / `↓` | Programmübersicht |
 | Klick / `Return`, `⌘I`, Info-Knopf der Steuerleiste, Rechtsklick | Sendungsinfo (`InfoPanel`): links laufende, rechts nächste Sendung, dazwischen runde Knöpfe in Reihen (`AppModel.infoPillRows`): Tonspur, Untertitel, Einstellungen; Zurückspulen, Pause, Vorspulen (nur mit Timeshift); „Von Anfang an“, „In Mediathek suchen“, Programmübersicht. Links/Rechts wählt, Hoch/Runter wechselt die Reihe (`GridNavigation`) und schließt über die erste bzw. letzte Reihe hinaus. Auf dem Apple TV bleibt die Infoleiste darunter stehen |
-| Zurück / `Esc`, `⌃⌘S`, Klick ins Bild | Senderliste (`ChannelListOverlay`); Fokusziel beim Öffnen einstellbar (Programmübersicht, letzter oder aktueller Sender) |
-| Play/Pause / Leertaste, `⌘P` | Timeshift anhalten/fortsetzen |
+| Zurück / `Esc`, `⌃⌘S`, Klick ins Bild | Angehalten oder zeitversetzt führen Zurück und `Esc` zuerst zum Live-Bild (`LiveKeyMap.backAction`). Sonst Senderliste (`ChannelListOverlay`); Fokusziel beim Öffnen einstellbar (Programmübersicht, letzter oder aktueller Sender) |
+| Play/Pause / Leertaste, `⌘P` | Timeshift anhalten/fortsetzen, auch vor der ersten Mitschnittdatei |
 | Ziehen in der Zeitleiste (Mac), Spulknöpfe der Sendungsinfo | Timeshift spulen, auch aus dem Live-Bild |
-| – / `⌘L`, Klick auf „LIVE“ | Timeshift: zurück zum Live-Bild |
+| Zurück (zeitversetzt) / `Esc`, `⌘L`, Klick auf „LIVE“ | Timeshift: zurück zum Live-Bild |
 | – / `⇧⌘←` | Von Anfang an (`PublicHLSChannels`) |
 | – / `⌘↑` `⌘↓`, `⌥⌘↓` | Lautstärke der App (`AppModel.volume`, gespeichert in `AppSettings.volume`), Ton aus (nur für die Sitzung) |
 | – / Doppelklick ins Bild, `⌃⌘F` | Vollbild umschalten |

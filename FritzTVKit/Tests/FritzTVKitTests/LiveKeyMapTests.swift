@@ -18,4 +18,9 @@ final class LiveKeyMapTests: XCTestCase {
         XCTAssertEqual(LiveKeyMap.action(for: .left, timeshifted: true), .seek(forward: false))
         XCTAssertEqual(LiveKeyMap.action(for: .right, timeshifted: true), .seek(forward: true))
     }
+
+    func testZurueckFuehrtImTimeshiftZumLiveBild() {
+        XCTAssertEqual(LiveKeyMap.backAction(timeshifted: true), .goLive)
+        XCTAssertEqual(LiveKeyMap.backAction(timeshifted: false), .channelList)
+    }
 }

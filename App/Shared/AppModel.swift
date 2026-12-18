@@ -613,7 +613,14 @@ final class AppModel: ObservableObject {
                 overlay = .info(selection: 0)
                 refreshTunerStats()
             }
-        case .back: openChannelList()
+        case .back:
+            switch LiveKeyMap.backAction(timeshifted: isTimeshifted) {
+            case .goLive:
+                player.goLive()
+                showBanner()
+            case .channelList:
+                openChannelList()
+            }
         case .playPause:
             if player.status == .idle {
                 resume()
@@ -634,10 +641,12 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Wiedergabe aus dem Puffer oder angehalten: Dann gilt die Timeshift-Belegung der Tasten.
+    private var isTimeshifted: Bool { player.isTimeshifted || player.pausedSince != nil }
+
     /// Richtungstasten im Live-Bild, Belegung laut `LiveKeyMap`.
     private func handleLiveDirection(_ direction: LiveKeyMap.Direction) {
-        let timeshifted = player.isReplaying || player.pausedSince != nil
-        switch LiveKeyMap.action(for: direction, timeshifted: timeshifted) {
+        switch LiveKeyMap.action(for: direction, timeshifted: isTimeshifted) {
         case .channelList:
             openChannelList()
         case .programGuide:
@@ -674,7 +683,7 @@ final class AppModel: ObservableObject {
     /// (nur mit Timeshift); „Von Anfang an“, Mediathek, Programmübersicht.
     var infoPillRows: [[InfoPill]] {
         var rows: [[InfoPill]] = [[.audio, .subtitle, .settings]]
-        if player.canTimeshift || player.isReplaying {
+        if player.canTimeshift || player.isTimeshifted {
             rows.append([.rewind, .playPause, .forward])
         }
         var extras: [InfoPill] = []
