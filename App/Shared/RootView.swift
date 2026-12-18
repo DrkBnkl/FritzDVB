@@ -128,6 +128,15 @@ struct RootView: View {
             }
         }
         #endif
+        #if os(tvOS)
+        .fullScreenCover(isPresented: $model.showSetupWizard, onDismiss: { model.finishSetupWizard() }) {
+            SetupWizardView(model: model, settings: model.settings)
+        }
+        #else
+        .sheet(isPresented: $model.showSetupWizard, onDismiss: { model.finishSetupWizard() }) {
+            SetupWizardView(model: model, settings: model.settings)
+        }
+        #endif
         .searchResultsPresentation(isPresented: Binding(
             get: { model.searchResultDialog != nil },
             set: { if !$0 { model.searchResultDialog = nil } }
@@ -142,7 +151,7 @@ struct RootView: View {
                 #endif
             }
         }
-        .task { await model.load() }
+        .task { await model.start() }
         .onChange(of: player.nowPlaying) { _, _ in model.programChanged() }
         .onChange(of: player.currentProgram) { _, _ in model.programChanged() }
         .onChange(of: player.status) { oldStatus, newStatus in
@@ -324,7 +333,7 @@ struct OverlayLayer: View {
     @ViewBuilder private var readyLayer: some View {
         if case .failed(let title, let message, let hint) = player.status {
             StatusCard(title: title, message: message,
-                       hint: hint ?? "\(UI.upDown): anderer Sender · \(UI.back): Senderliste", busy: false)
+                       hint: hint ?? "\(UI.leftRight): anderer Sender · \(UI.back): Senderliste", busy: false)
         } else if case .reconnecting(let seconds) = player.status, !player.isReplaying {
             // Beim zeitversetzten Schauen läuft die Wiedergabe aus dem Puffer weiter; das
             // Neuverbinden im Hintergrund braucht dann keine Meldung über dem Bild.
@@ -333,15 +342,16 @@ struct OverlayLayer: View {
         }
 
         // Auf dem Mac übernimmt die Steuerleiste (`MacControlBar`) Infoleiste und Timeshift-Leiste.
+        // Bei offener Sendungsinfo bleibt die Leiste unter der Tafel stehen.
         #if !os(macOS)
-        if model.overlay == .none {
+        if model.overlay == .none || infoOpen {
             if player.isTimeshifted {
-                if player.pausedSince != nil || model.bannerVisible {
-                    TimeshiftBar(model: model, player: player)
+                if player.pausedSince != nil || model.bannerVisible || infoOpen {
+                    TimeshiftBar(model: model, player: player, showClock: !infoOpen)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-            } else if model.bannerVisible {
-                InfoBanner(model: model, player: player)
+            } else if model.bannerVisible || infoOpen {
+                InfoBanner(model: model, player: player, showClock: !infoOpen)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -353,8 +363,6 @@ struct OverlayLayer: View {
         case .info(let selection):
             InfoPanel(model: model, player: player, selection: selection)
                 .transition(.move(edge: .top).combined(with: .opacity))
-        case .footer(let index):
-            ChannelFooter(model: model, player: player, index: index)
         case .channelList(let selectedID):
             ChannelListOverlay(model: model, player: player, selectedID: selectedID)
         case .directEntry(let digits, let key):
@@ -367,11 +375,77 @@ struct OverlayLayer: View {
                 .foregroundStyle(UI.text)
                 .padding(.horizontal, UI.s(36))
                 .padding(.vertical, UI.s(18))
-                .background(Color.black.opacity(0.75), in: Capsule())
-                .overlay(Capsule().stroke(Color.white.opacity(0.3), lineWidth: UI.s(2)))
-                .shadow(color: .black.opacity(0.5), radius: 8)
+                .background(UI.panelFill, in: Capsule())
                 .transition(.scale.combined(with: .opacity))
         }
+
+        // Mit der Infoleiste: runde Knöpfe an den Seitenrändern für den Senderwechsel.
+        #if !os(macOS)
+        if model.overlay == .none, model.bannerVisible, !player.isTimeshifted, !model.keyHelpVisible {
+            HStack {
+                RoundButton(icon: "chevron.left", selected: false, size: UI.s(72))
+                Spacer()
+                RoundButton(icon: "chevron.right", selected: false, size: UI.s(72))
+            }
+            .allowsHitTesting(false)
+            .transition(.opacity)
+        }
+        #endif
+
+        if model.keyHelpVisible, model.overlay == .none {
+            KeyHelpOverlay()
+                .transition(.opacity)
+        }
+
+        // Angehalten: großes, durchscheinendes Pausezeichen in der Bildmitte.
+        if player.pausedSince != nil, model.overlay == .none {
+            Image(systemName: "pause.circle")
+                .font(.system(size: UI.s(320), weight: .thin))
+                .foregroundStyle(Color.white.opacity(0.3))
+                .allowsHitTesting(false)
+                .transition(.opacity)
+        }
+    }
+
+    private var infoOpen: Bool {
+        if case .info = model.overlay { return true }
+        return false
+    }
+}
+
+/// Beschriftung der Richtungstasten an den vier Bildrändern.
+private struct KeyHelpOverlay: View {
+    var body: some View {
+        ZStack {
+            label("Senderliste", icon: "chevron.up")
+                .frame(maxHeight: .infinity, alignment: .top)
+            label("Programmübersicht", icon: "chevron.down")
+                .frame(maxHeight: .infinity, alignment: .bottom)
+            label("Sender zurück", icon: "chevron.left")
+                .frame(maxWidth: .infinity, alignment: .leading)
+            label("Sender vor", icon: "chevron.right")
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            label("\(UI.select): Sendungsinfo · \(UI.back): Senderliste", icon: nil)
+        }
+        // Auf dem Apple TV liegt die Ebene bereits im sicheren Bereich.
+        #if os(macOS)
+        .padding(.horizontal, UI.edgeH)
+        .padding(.vertical, UI.edgeV)
+        #endif
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(false)
+    }
+
+    private func label(_ text: String, icon: String?) -> some View {
+        HStack(spacing: UI.s(14)) {
+            if let icon { Image(systemName: icon) }
+            Text(text)
+        }
+        .font(UI.font(34, .semibold))
+        .foregroundStyle(UI.text)
+        .padding(.horizontal, UI.s(30))
+        .padding(.vertical, UI.s(16))
+        .background(UI.panelFill, in: Capsule())
     }
 }
 

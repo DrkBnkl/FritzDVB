@@ -11,14 +11,14 @@ struct MacCommands: Commands {
     /// Befehle für das Live-Bild: gesperrt, solange Einstellungen, Suchergebnisse oder eine
     /// Mediathek-Wiedergabe offen sind (⌘←/⌘→ gehören dort z. B. dem Textfeld).
     private var liveCommandsEnabled: Bool {
-        model.loadState == .ready && !model.showSettings && model.searchResultDialog == nil
+        model.loadState == .ready && !model.modalOpen && model.searchResultDialog == nil
             && model.activeHLSReplay == nil && model.activeMediathekURL == nil
     }
 
     /// Lautstärke regelt das Live-Bild (VLC). Gesperrt in den Einstellungen (⌘↑/⌘↓ gehören dort
     /// den Textfeldern) und bei Mediathek- bzw. HLS-Wiedergabe mit eigenem Player.
     private var volumeCommandsEnabled: Bool {
-        !model.showSettings && model.activeHLSReplay == nil && model.activeMediathekURL == nil
+        !model.modalOpen && model.activeHLSReplay == nil && model.activeMediathekURL == nil
     }
 
     var body: some Commands {

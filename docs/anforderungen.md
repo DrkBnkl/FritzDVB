@@ -51,12 +51,13 @@ Die FRITZ!Box liefert pro Client-IP nur einen RTSP-Stream. Ein zweiter Stream zu
 
 | Eingabe (Siri Remote / Mac) | Funktion |
 | :--- | :--- |
-| Hoch/Runter / `↑` `↓`, `⌘→` `⌘←` | Senderwechsel mit Umlauf am Listenende, 350 ms Entprellung |
-| Nach oben wischen | Senderleiste (`ChannelFooter`), blendet nach 8 s ohne Eingabe aus |
-| Klick, nach unten wischen / `Return`, `⌘I`, Info-Knopf der Steuerleiste, Rechtsklick | Sendungsinfo (`InfoPanel`): Tonspur, Untertitel, „Von Anfang an“, „In Mediathek suchen“, Einstellungen |
+| Links/Rechts / `←` `→`, `⌘←` `⌘→` | Senderwechsel mit Umlauf am Listenende, 350 ms Entprellung; angehalten oder zeitversetzt: Timeshift spulen (`LiveKeyMap`) |
+| Hoch (Klick oder Wischen) / `↑` | Senderliste |
+| Runter (Klick oder Wischen) / `↓` | Programmübersicht |
+| Klick / `Return`, `⌘I`, Info-Knopf der Steuerleiste, Rechtsklick | Sendungsinfo (`InfoPanel`): links laufende, rechts nächste Sendung, dazwischen runde Knöpfe in Reihen (`AppModel.infoPillRows`): Tonspur, Untertitel, Einstellungen; Zurückspulen, Pause, Vorspulen (nur mit Timeshift); „Von Anfang an“, „In Mediathek suchen“, Programmübersicht. Links/Rechts wählt, Hoch/Runter wechselt die Reihe (`GridNavigation`) und schließt über die erste bzw. letzte Reihe hinaus. Auf dem Apple TV bleibt die Infoleiste darunter stehen |
 | Zurück / `Esc`, `⌃⌘S`, Klick ins Bild | Senderliste (`ChannelListOverlay`); Fokusziel beim Öffnen einstellbar (Programmübersicht, letzter oder aktueller Sender) |
 | Play/Pause / Leertaste, `⌘P` | Timeshift anhalten/fortsetzen |
-| Links/Rechts / `←` `→`, Ziehen in der Zeitleiste | Timeshift spulen; im Live-Bild Ziffern-Direktwahl |
+| Ziehen in der Zeitleiste (Mac), Spulknöpfe der Sendungsinfo | Timeshift spulen, auch aus dem Live-Bild |
 | – / `⌘L`, Klick auf „LIVE“ | Timeshift: zurück zum Live-Bild |
 | – / `⇧⌘←` | Von Anfang an (`PublicHLSChannels`) |
 | – / `⌘↑` `⌘↓`, `⌥⌘↓` | Lautstärke der App (`AppModel.volume`, gespeichert in `AppSettings.volume`), Ton aus (nur für die Sitzung) |
@@ -77,5 +78,9 @@ Die FRITZ!Box liefert pro Client-IP nur einen RTSP-Stream. Ein zweiter Stream zu
 
 1. **Zeilen-Virtualisierung:** `EPGOverviewView` und `ChannelListOverlay` rendern nur die sichtbaren Senderzeilen zuzüglich Puffer.
 2. **Zap-Entprellung:** `cancelPendingZap()` verwirft ausstehende Senderwechsel, damit eine Touchpad-Geste der Siri Remote nach einem `onMoveCommand` keinen zusätzlichen Wechsel auslöst.
-3. **Skalierung und Layout:** Abmessungen und Schriftgrößen über `UI.s(...)` / `UI.font(...)`; einheitlicher `PanelBackground` und Akzentfarbe `UI.accent`.
-4. **Top Shelf:** Die Erweiterung zeigt 12 Sender mit Deep Link `fritztv://channel/<nummer>`. Ohne App Group (kostenloses Personal Team) ist das eine feste Standardliste.
+3. **Skalierung und Layout:** Abmessungen und Schriftgrößen über `UI.s(...)` / `UI.font(...)`.
+4. **Tafelstil (`App/Shared/Overlays.swift`):** Alle Einblendungen sind flache, schwebende Tafeln (`PanelBackground`): Schwarz mit 73 % Deckkraft (`UI.panelFill`), Eckenradius `UI.panelRadius`, ohne Unschärfe, Rand und Schatten. Auswahl ist eine helle Fläche (`UI.selectedFill`, Weiß 40 %) mit weißer Schrift; Knöpfe sind rund (`RoundButton`). Fortschrittsbalken (`ProgressLine`) sind hellgrau (`UI.progress`) auf blaugrauer Spur (`UI.track`). Auf dem Apple TV schließen die Tafeln mit dem sicheren Bereich ab (`UI.edgeH` 80 pt, `UI.edgeV` 60 pt). `UI.accent` wird nur noch außerhalb der Einblendungen verwendet (Mediathek, Einstellungen).
+5. **Infoleiste (`InfoBanner`, `TimeshiftBar`):** Gemeinsame Kopfzeile (`BannerHeader`) mit Sendernummer, Logo, laufender und nächster Sendung. Darunter der Sendungsfortschritt mit gespielter Zeit und Restzeit (bei Timeshift die Lage im Puffer) und eine Zeile mit Auflösung, Datenrate und Tonspur. Die Empfangsdaten werden gesammelt, solange Infoleiste oder Sendungsinfo sichtbar sind (`AppModel.updateStatsCollection`). Die Uhr steht als eigene Einblendung oben rechts (`ClockChip`). Bei Pause liegt ein durchscheinendes Pausezeichen in der Bildmitte.
+6. **Senderliste und Direktwahl:** Über der Senderliste zeigen Pillen den Abschnitt der Auswahl (Übersicht, Zuletzt gesehen, Alle Sender, Einstellungen). In der Liste trennen Abschnittsköpfe mit Linie die zuletzt gesehenen Sender von allen Sendern; die Zeilen nennen die laufende Sendung fett, darunter Sender und Sendezeit. Die Direktwahl zeigt die Zahl frei über dem Bild, darunter den Ziffernblock.
+7. **Einrichtungsassistent (`SetupWizardView`, `SetupWizard`):** `AppModel.start()` zeigt bei einer frischen Installation (Assistent nicht abgeschlossen, noch kein Sender gesehen) den Assistenten statt die Senderliste zu laden. Schritte: Willkommen, Verbindung (`FritzBoxClient.loadCatalog()` als Suche, eigene Adresse möglich), Grundeinstellungen, Bedienung, Abschluss. `finishSetupWizard()` merkt den Abschluss und lädt die Senderliste; das Schließen mit der Zurück-Taste gilt als Abschluss. Solange Assistent oder Einstellungen offen sind (`AppModel.modalOpen`), gehören die Tasten der jeweiligen Ansicht.
+8. **Top Shelf:** Die Erweiterung zeigt 12 Sender mit Deep Link `fritztv://channel/<nummer>`. Ohne App Group (kostenloses Personal Team) ist das eine feste Standardliste.
