@@ -101,12 +101,12 @@ Beim ersten Start führt ein Assistent in fünf Schritten durch die Einrichtung:
 | Hoch (Ring-Klick oder Wischen) | ↑ | Senderliste |
 | Runter (Ring-Klick oder Wischen) | ↓ | Programmübersicht |
 | Klick | Return / `⌘I` / Info-Knopf in der Steuerleiste / Rechtsklick | Sendungsinfo: laufende und nächste Sendung, dazwischen runde Knöpfe in Reihen (Tonspur, Untertitel, Einstellungen; Spulen und Pause; „Von Anfang an“, „In Mediathek suchen“, Programmübersicht) |
-| Zurück | Esc / `⌃⌘S` / Klick ins Bild | Senderliste (Mausrad-Scrollen, Hover-Vorschau) |
+| Zurück | Esc / `⌃⌘S` / Klick ins Bild | Senderliste (Mausrad-Scrollen, Hover-Vorschau); angehalten oder zeitversetzt führen Zurück und Esc zuerst zum Live-Bild |
 | – | `⌘E` / Rechtsklick | Programmübersicht (zusätzlich zu ↓) |
 | – | Doppelklick ins Bild / `⌃⌘F` | Vollbild umschalten |
-| Play/Pause | Leertaste / `⌘P` | Timeshift: anhalten / fortsetzen |
+| Play/Pause | Leertaste / `⌘P` | Timeshift: anhalten / fortsetzen. Die Pause greift sofort, auch kurz nach dem Umschalten (Standbild, bis der Puffer bereit ist) |
 | Links / Rechts (angehalten oder zeitversetzt) | ← / → oder Ziehen in der Zeitleiste | Timeshift: Spulen mit wachsender Schrittweite (10 s → 30 s → 1 min → 3 min → 5 min). Aus dem Live-Bild beginnt das Zurückspulen über Play/Pause oder die Spulknöpfe der Sendungsinfo |
-| – | `⌘L` / Klick auf „LIVE“ | Timeshift: zurück zum Live-Bild |
+| Zurück (angehalten oder zeitversetzt) | Esc / `⌘L` / Klick auf „LIVE“ | Timeshift: zurück zum Live-Bild |
 | – | `⇧⌘←` | Sendung von Anfang an (Sender mit öffentlichem HLS-Stream) |
 | – | `⌘↑` / `⌘↓`, `⌥⌘↓` | Lautstärke der App, Ton aus |
 | – | Ziffern / Mausklick | Direktwahl |

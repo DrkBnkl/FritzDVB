@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 #if os(macOS)
 import AppKit
 #endif
@@ -108,6 +109,12 @@ final class PlayerController: ObservableObject {
     let replayPlayer = VLCMediaPlayer(library: vlcLibrary)
     /// Gesetzt, solange der Mitschnitt statt des Live-Bilds zu sehen ist.
     @Published private(set) var isReplaying = false
+    /// Standbild über dem Live-Bild: angehalten, bevor die erste Mitschnittdatei vorliegt.
+    @Published private(set) var freezeFrame: CGImage?
+    /// Seitenverhältnis, in dem das Standbild zu zeigen ist (Bildpunkte sind bei SD nicht quadratisch).
+    private(set) var freezeAspect: CGFloat = 16.0 / 9.0
+    /// „Weiter“ gedrückt, die Mitschnittdatei fehlt aber noch: Die Wiedergabe setzt fort, sobald sie da ist.
+    @Published private(set) var waitingForBuffer = false
 
     /// Eigene Lautstärke der App (0–100), unabhängig von der Systemlautstärke.
     /// Gilt für Live-Bild und Mitschnitt; stumm geschaltet wird über die Lautstärke 0, damit sich
@@ -189,6 +196,14 @@ final class PlayerController: ObservableObject {
     private var replayPausePending = false
     private var replayTracksSynced = false
     private var replayOpenedAt = Date.distantPast
+    /// Pause vor der ersten Mitschnittdatei. VLC legt die Datei erst nach bis zu 30 s an, schreibt
+    /// dann aber alles seit Beginn des Mitschnitts hinein. Bis dahin steht ein Standbild, danach
+    /// übernimmt die Wiedergabe aus dem Puffer ab `at`.
+    private var pendingPause: (at: Date, wantsPlay: Bool)?
+    private var freezeTask: Task<Void, Never>?
+    private var freezeResolvedAt = Date.distantPast
+    /// Längste Wartezeit auf die Mitschnittdatei, bevor die vorgemerkte Pause verworfen wird.
+    private static let pendingPauseTimeout: TimeInterval = 60
 
     /// Ergänzte RTSP-Links nach PID-Änderungen, je Variante (Sitzung).
     private var pidOverrides: [String: URL] = [:]
@@ -443,7 +458,7 @@ final class PlayerController: ObservableObject {
                     beginNativeRecording()
                 }
             }
-            setStatus((isReplaying && replayAnchor.paused) ? .paused : .playing)
+            setStatus(showsPaused ? .paused : .playing)
             updateFirstPicture()
             updateCrop(for: mediaPlayer, isSD: channel?.isHD == false)
             if collectStats { updatePlaybackStats() }
@@ -458,7 +473,7 @@ final class PlayerController: ObservableObject {
                 handleNoData()
                 return
             }
-        } else if state == .paused || (isReplaying && replayAnchor.paused) {
+        } else if state == .paused || showsPaused {
             setStatus(.paused)
         }
 
@@ -891,11 +906,16 @@ final class PlayerController: ObservableObject {
 
     /// Aktueller Rückstand zum Live-Bild in Sekunden (Uhrzeit der Position bis jetzt).
     var currentBehind: TimeInterval {
+        if let pendingPause { return max(0, Date().timeIntervalSince(pendingPause.at)) }
         guard isReplaying, let segment = replaySegment else { return 0 }
         return max(0, Date().timeIntervalSince(segment.startedAt) - replayPosition)
     }
 
-    var isTimeshifted: Bool { isReplaying }
+    var isTimeshifted: Bool { isReplaying || pendingPause != nil }
+
+    private var showsPaused: Bool {
+        (isReplaying && replayAnchor.paused) || pendingPause?.wantsPlay == false
+    }
 
     /// Sendung, die gerade zu sehen ist: im Timeshift die Sendung an der zeitversetzten Stelle.
     var displayedProgram: EPGProgram? {
@@ -912,7 +932,17 @@ final class PlayerController: ObservableObject {
     }
 
     func togglePause() {
-        if isReplaying {
+        if pendingPause != nil, canTimeshift {
+            resolvePendingPause()
+        }
+        if let pending = pendingPause {
+            // Datei fehlt noch: Wunsch merken, das Standbild bleibt bis zur Übernahme stehen.
+            let wantsPlay = !pending.wantsPlay
+            pendingPause?.wantsPlay = wantsPlay
+            waitingForBuffer = wantsPlay
+            pausedSince = wantsPlay ? nil : Date()
+            status = wantsPlay ? .playing : .paused
+        } else if isReplaying {
             if replayAnchor.paused {
                 replayAnchor = (replayPosition, Date(), false)
                 pausedSince = nil
@@ -933,11 +963,77 @@ final class PlayerController: ObservableObject {
             }
         } else if canTimeshift {
             startReplay(behind: 0, paused: true)
+        } else if recordingActive, status == .playing, mediaPlayer.isPlaying {
+            beginPendingPause()
         } else if status != .playing || !mediaPlayer.isPlaying {
             start()
         } else {
             // Läuft, aber (noch) kein Mitschnitt: sichtbar machen statt stumm nichts zu tun.
             showFeedback(options?.timeshift == true ? "Timeshift startet gleich …" : "Timeshift ist ausgeschaltet")
+        }
+    }
+
+    /// Hält sofort an, obwohl noch keine Mitschnittdatei vorliegt: Ton aus, Standbild über das
+    /// weiterlaufende Live-Bild. `pollTimeshift` übernimmt, sobald die Datei da ist.
+    private func beginPendingPause() {
+        let now = Date()
+        pendingPause = (now, false)
+        waitingForBuffer = false
+        pausedSince = now
+        mediaPlayer.audio?.isMuted = true
+        status = .paused
+        captureFreezeFrame()
+        DebugLog.log("Timeshift: angehalten vor der ersten Mitschnittdatei, Standbild bis zur Übernahme")
+    }
+
+    private func captureFreezeFrame() {
+        freezeTask?.cancel()
+        guard channel?.kind != .radio else { return }
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fritztv-standbild-\(UUID().uuidString).png")
+        mediaPlayer.saveVideoSnapshot(at: url.path, withWidth: 0, andHeight: 0)
+        freezeTask = Task { @MainActor [weak self] in
+            defer { try? FileManager.default.removeItem(at: url) }
+            for _ in 0..<60 {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard !Task.isCancelled, let self, self.pendingPause != nil else { return }
+                // Aus dem Speicher dekodieren: Die Datei wird gleich wieder gelöscht.
+                guard let data = try? Data(contentsOf: url),
+                      let source = CGImageSourceCreateWithData(data as CFData, nil),
+                      CGImageSourceGetStatus(source) == .statusComplete,
+                      let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { continue }
+                self.freezeAspect = self.liveDisplayAspect ?? CGFloat(image.width) / CGFloat(max(image.height, 1))
+                self.freezeFrame = image
+                return
+            }
+        }
+    }
+
+    /// Mitschnittdatei ist da: vorgemerkte Pause in die Wiedergabe aus dem Puffer überführen.
+    /// Seitenverhältnis des Live-Bilds laut Videospur (Breite × Bildpunktverhältnis ÷ Höhe).
+    private var liveDisplayAspect: CGFloat? {
+        guard let tracks = mediaPlayer.media?.tracksInformation as? [[String: Any]],
+              let video = tracks.first(where: { ($0[VLCMediaTracksInformationType] as? String) == VLCMediaTracksInformationTypeVideo })
+        else { return nil }
+        func value(_ key: String) -> CGFloat { CGFloat((video[key] as? NSNumber)?.intValue ?? 0) }
+        let width = value(VLCMediaTracksInformationVideoWidth)
+        let height = value(VLCMediaTracksInformationVideoHeight)
+        let sarNum = value(VLCMediaTracksInformationSourceAspectRatio)
+        let sarDen = value(VLCMediaTracksInformationSourceAspectRatioDenominator)
+        guard width > 0, height > 0 else { return nil }
+        return sarNum > 0 && sarDen > 0 ? width * sarNum / (height * sarDen) : width / height
+    }
+
+    private func resolvePendingPause() {
+        guard let pending = pendingPause else { return }
+        pendingPause = nil
+        waitingForBuffer = false
+        freezeTask?.cancel()
+        freezeResolvedAt = Date()
+        // Das Bild liegt um den Netzwerkpuffer hinter dem Mitschnitt: entsprechend früher ansetzen.
+        let lag = Double(options?.networkCachingMs ?? 1000) / 1000 + 0.5
+        if !replay(atWallClock: pending.at.addingTimeInterval(-lag), paused: !pending.wantsPlay) {
+            stopReplay()
         }
     }
 
@@ -991,7 +1087,7 @@ final class PlayerController: ObservableObject {
     }
 
     func goLive() {
-        guard isReplaying else { return }
+        guard isReplaying || pendingPause != nil else { return }
         DebugLog.log("Timeshift: zurück zu Live")
         stopReplay()
     }
@@ -1097,6 +1193,10 @@ final class PlayerController: ObservableObject {
     }
 
     private func stopReplay() {
+        pendingPause = nil
+        waitingForBuffer = false
+        freezeTask?.cancel()
+        freezeFrame = nil
         replaySeekPending = nil
         replayPausePending = false
         replayTracksSynced = false
@@ -1118,10 +1218,24 @@ final class PlayerController: ObservableObject {
     private func pollTimeshift() {
         detectRecordingFile()
 
+        if let pending = pendingPause {
+            if !availableSegments.isEmpty {
+                resolvePendingPause()
+            } else if Date().timeIntervalSince(pending.at) > Self.pendingPauseTimeout {
+                DebugLog.log("Timeshift: keine Mitschnittdatei, vorgemerkte Pause verworfen")
+                stopReplay()
+                showFeedback("Timeshift nicht verfügbar")
+            }
+        }
+
         if isReplaying {
             mediaPlayer.audio?.isMuted = true
             let hasReplayVideo = replayPlayer.hasVideoOut || replayPlayer.videoSize.width > 0
             let hasReplayMedia = hasReplayVideo || replayPlayer.numberOfAudioTracks > 0
+            // Standbild der vorgemerkten Pause erst entfernen, wenn der Mitschnitt Bild zeigt.
+            if freezeFrame != nil, hasReplayVideo || Date().timeIntervalSince(freezeResolvedAt) > 4 {
+                freezeFrame = nil
+            }
 
             if replayPlayer.isPlaying && hasReplayMedia {
                 updateCrop(for: replayPlayer, isSD: channel?.isHD == false)

@@ -50,6 +50,19 @@ struct RootView: View {
                     .opacity(player.isReplaying ? 1 : 0)
                     .allowsHitTesting(false)
                     .modifier(EPGPreviewPlacement(frame: previewFrame, showOverlay: false))
+                // Angehalten vor der ersten Mitschnittdatei: Standbild über dem weiterlaufenden Live-Bild.
+                if let frame = player.freezeFrame, !model.showEPGOverview {
+                    Color.black
+                        .overlay {
+                            Image(decorative: frame, scale: 1)
+                                .resizable()
+                                .aspectRatio(player.freezeAspect, contentMode: .fit)
+                                .scaleEffect(x: player.liveZoom.x, y: player.liveZoom.y)
+                        }
+                        .clipped()
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                }
                 if let replay = model.activeHLSReplay {
                     HLSReplayPlayerView(url: replay.url, startDate: replay.startDate, volume: model.outputVolume) {
                         model.hlsReplayClosed()
@@ -369,7 +382,7 @@ struct OverlayLayer: View {
             DirectEntryOverlay(model: model, digits: digits, key: key)
         }
 
-        if let feedback = player.jumpFeedback {
+        if let feedback = player.jumpFeedback ?? (player.waitingForBuffer ? "Weiter, sobald der Puffer bereit ist …" : nil) {
             Text(feedback)
                 .font(UI.font(44, .bold))
                 .foregroundStyle(UI.text)

@@ -362,7 +362,7 @@ struct TimeshiftBar: View {
                     }
                     .font(UI.font(26).monospacedDigit())
 
-                    Text("\(UI.playPause): weiter/anhalten · \(UI.leftRight): spulen (10 s, 30 s, 1 m, 3 m, 5 m) · rechts bis zum Ende: Live")
+                    Text("\(UI.playPause): weiter/anhalten · \(UI.leftRight): spulen (10 s, 30 s, 1 m, 3 m, 5 m) · \(UI.back): Live")
                         .font(UI.font(23))
                         .foregroundStyle(UI.secondary)
                         .lineLimit(1)
