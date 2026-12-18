@@ -38,7 +38,7 @@ struct RemoteInputModifier: ViewModifier {
                 }
             }
             .onAppear { focused = true }
-            .onChange(of: model.showSettings) { _, showing in
+            .onChange(of: model.modalOpen) { _, showing in
                 if !showing { focused = true }
             }
             .onChange(of: model.showEPGOverview) { _, _ in
@@ -59,8 +59,8 @@ struct RemoteInputModifier: ViewModifier {
 }
 
 /// Hängt Gestenerkenner an das Fenster, um auf dem Apple TV zu unterscheiden, was SwiftUI nicht
-/// trennt: Klick auf den Ring oben/unten (zappen) und Wischen auf der Touch-Fläche (Senderleiste
-/// bzw. Info, wie bei Apple). Dazu die Seitentasten kompatibler Fernbedienungen.
+/// trennt: Klick auf den Ring oben/unten und Wischen auf der Touch-Fläche (beide öffnen Senderliste
+/// bzw. Programmübersicht). Dazu die Seitentasten kompatibler Fernbedienungen.
 /// Die Erkenner fangen nichts ab (`cancelsTouchesInView = false`); außerhalb des reinen
 /// Live-Bilds lassen sie Klick und Wischen unverändert an SwiftUI weiter.
 private struct RemotePressBridge: UIViewRepresentable {
@@ -157,11 +157,11 @@ private struct RemotePressBridge: UIViewRepresentable {
         @objc private func swipeUp() { RemoteSwipeArbiter.shared.swiped(.swipeUp, model: model) }
         @objc private func swipeDown() { RemoteSwipeArbiter.shared.swiped(.swipeDown, model: model) }
         @objc private func pageUp() {
-            guard !model.showSettings else { return }
+            guard !model.modalOpen else { return }
             model.handle(.pageUp)
         }
         @objc private func pageDown() {
-            guard !model.showSettings else { return }
+            guard !model.modalOpen else { return }
             model.handle(.pageDown)
         }
     }
@@ -179,6 +179,11 @@ final class RemoteInputArbiter {
         if (direction == .up || direction == .down), RemoteHoldRepeater.shared.swallowReleaseMove() {
             return
         }
+        // Ein Wischen hat die Liste bzw. Übersicht gerade geöffnet: den zugehörigen Richtungsbefehl
+        // nicht zusätzlich als Schritt darin werten.
+        if (direction == .up || direction == .down), RemoteSwipeArbiter.shared.justSwiped {
+            return
+        }
 
         let cmd: RemoteCommand
         switch direction {
@@ -194,7 +199,7 @@ final class RemoteInputArbiter {
 
     /// Führt den Befehl direkt aus.
     func handle(_ command: RemoteCommand, model: AppModel) {
-        guard !model.showSettings else { return }
+        guard !model.modalOpen else { return }
 
         if command == .select {
             if model.searchResultDialog != nil {
@@ -237,13 +242,18 @@ final class RemoteInputArbiter {
     }
 }
 
-/// Verarbeitet Wischgesten auf der Touchfläche im Live-Bild (Öffnen der Senderleiste bzw. Sendungsinfo).
+/// Verarbeitet Wischgesten auf der Touchfläche im Live-Bild (Öffnen der Senderliste bzw. Programmübersicht).
 @MainActor
 final class RemoteSwipeArbiter {
     static let shared = RemoteSwipeArbiter()
 
+    private var lastSwipe = Date.distantPast
+
+    var justSwiped: Bool { Date().timeIntervalSince(lastSwipe) < 0.3 }
+
     func swiped(_ command: RemoteCommand, model: AppModel) {
         guard model.isPlainLiveView else { return }
+        lastSwipe = Date()
         withAnimation(.easeOut(duration: 0.22)) { model.handle(command) }
     }
 }

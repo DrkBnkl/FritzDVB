@@ -171,9 +171,7 @@ struct MacControlBar: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.12)))
-            .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
+            .background(UI.panelFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .environment(\.colorScheme, .dark)
             .frame(maxWidth: 720)
             .onHover { controls.setHoveringBar($0) }
@@ -292,11 +290,11 @@ private struct TimeshiftTimeline: View {
                 GeometryReader { geo in
                     let width = max(geo.size.width, 1)
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.18))
-                        Capsule().fill(Color.white.opacity(0.32))
+                        Capsule().fill(UI.track.opacity(0.6))
+                        Capsule().fill(UI.track)
                             .frame(width: width * (1 - bufferStart))
                             .offset(x: width * bufferStart)
-                        Capsule().fill(Color.white.opacity(0.9))
+                        Capsule().fill(UI.progress)
                             .frame(width: max(width * (position - bufferStart), 0))
                             .offset(x: width * bufferStart)
                         if buffered > 0 {

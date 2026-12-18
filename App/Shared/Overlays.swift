@@ -13,7 +13,7 @@ struct ListRowButtonStyle: ButtonStyle {
 
 extension View {
     /// Fokus wie im System (Apple-Richtlinien): das gewählte Element hebt sich leicht an –
-    /// etwas größer, mit Schatten, kurz animiert. Auf dem Mac ohne Vergrößerung: In breiten
+    /// etwas größer, kurz animiert. Auf dem Mac ohne Vergrößerung: In breiten
     /// Fenstern wanderten Nummer und Plaketten der gewählten Zeile sonst aus der Flucht.
     func focusLift(_ focused: Bool, scale: CGFloat = 1.03) -> some View {
         #if os(macOS)
@@ -21,7 +21,6 @@ extension View {
         #endif
         return self
             .scaleEffect(focused ? scale : 1)
-            .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: focused ? 12 : 0, y: focused ? 6 : 0)
             .zIndex(focused ? 1 : 0)
             .animation(.easeOut(duration: 0.15), value: focused)
     }
@@ -29,15 +28,79 @@ extension View {
 
 struct Badge: View {
     let text: String
-    var dark = false
 
     var body: some View {
         Text(text)
             .font(UI.font(22, .bold))
-            .foregroundStyle(dark ? Color.black : UI.text)
+            .foregroundStyle(UI.text)
             .padding(.horizontal, UI.s(14))
             .padding(.vertical, UI.s(4))
-            .overlay(RoundedRectangle(cornerRadius: UI.s(8)).stroke(dark ? Color.black : UI.text, lineWidth: UI.s(2)))
+            .overlay(RoundedRectangle(cornerRadius: UI.s(8)).stroke(UI.text, lineWidth: UI.s(2)))
+    }
+}
+
+/// Grund aller Tafeln über dem Bild: flaches Schwarz mit 73 % Deckkraft, kleine Eckenrundung,
+/// ohne Unschärfe, Rand und Schatten. `selected` legt die helle Auswahlfläche darüber.
+struct PanelBackground: View {
+    var cornerRadius: CGFloat = UI.panelRadius
+    var selected = false
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius)
+            .fill(UI.panelFill)
+            .overlay {
+                if selected {
+                    RoundedRectangle(cornerRadius: cornerRadius).fill(UI.selectedFill)
+                }
+            }
+    }
+}
+
+/// Fortschrittsbalken: hellgrau auf blaugrauer Spur.
+struct ProgressLine: View {
+    let value: Double
+    var height: CGFloat = UI.s(8)
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(UI.track)
+                Capsule().fill(UI.progress)
+                    .frame(width: max(geo.size.width * min(max(value, 0), 1), height))
+            }
+        }
+        .frame(height: height)
+    }
+}
+
+/// Runder Symbolknopf; die Auswahl ist eine helle Fläche.
+struct RoundButton: View {
+    let icon: String
+    let selected: Bool
+    var size: CGFloat = UI.s(84)
+
+    var body: some View {
+        Image(systemName: icon)
+            .font(.system(size: size * 0.40, weight: .semibold))
+            .foregroundStyle(UI.text)
+            .frame(width: size, height: size)
+            .background(selected ? UI.selectedFill : UI.buttonFill, in: Circle())
+            .scaleEffect(selected ? 1.1 : 1)
+            .animation(.easeOut(duration: 0.15), value: selected)
+    }
+}
+
+/// Uhrzeit oben rechts, solange die Infoleiste zu sehen ist.
+struct ClockChip: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 15)) { context in
+            Text(UI.timeFormatter.string(from: context.date))
+                .font(UI.font(48, .medium).monospacedDigit())
+                .foregroundStyle(UI.text)
+                .padding(.horizontal, UI.s(18))
+                .padding(.vertical, UI.s(6))
+                .background(Color.black.opacity(0.67), in: RoundedRectangle(cornerRadius: UI.s(10)))
+        }
     }
 }
 
@@ -53,38 +116,54 @@ private struct BottomPanel<Content: View>: View {
         #endif
     }
 
+    private var outerPadding: CGFloat {
+        #if os(macOS)
+        return isCompact ? 10 : 16
+        #else
+        return 0
+        #endif
+    }
+
     var body: some View {
         VStack {
             Spacer()
             content
-                .padding(.horizontal, isCompact ? 16 : UI.s(48))
-                .padding(.vertical, isCompact ? 12 : UI.s(36))
+                .padding(.horizontal, isCompact ? 14 : UI.s(28))
+                .padding(.vertical, isCompact ? 10 : UI.s(22))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background { PanelBackground(cornerRadius: isCompact ? 16 : UI.s(32)) }
-                .padding(.horizontal, isCompact ? 10 : UI.s(16))
-                .padding(.bottom, isCompact ? 8 : 0)
+                .background { PanelBackground() }
+                .padding(.horizontal, outerPadding)
+                .padding(.bottom, outerPadding)
         }
-        // Unten genau am sicheren Bereich (60 pt vom Bildrand, Apple-Richtlinien): so tief wie
-        // möglich, ohne dass ein Fernseher mit Überscan etwas abschneidet.
+        // Apple TV: Die Tafel schließt mit dem sicheren Bereich ab (80 pt seitlich, 60 pt unten),
+        // damit ein Fernseher mit Überscan nichts abschneidet.
     }
 }
 
-/// Tafel am oberen Rand (Info, wie die Info-Reiter des Apple-Players: Wischen nach unten).
+/// Tafel am oberen Rand (Sendungsinfo).
 private struct TopPanel<Content: View>: View {
     var onTapOutside: (() -> Void)? = nil
     /// Kleines Mac-Fenster: knappere Ränder.
     var compact = false
     @ViewBuilder let content: Content
 
+    private var outerPadding: CGFloat {
+        #if os(macOS)
+        return compact ? 10 : 16
+        #else
+        return 0
+        #endif
+    }
+
     var body: some View {
         VStack {
             content
-                .padding(.horizontal, compact ? 16 : UI.s(48))
-                .padding(.vertical, compact ? 12 : UI.s(36))
+                .padding(.horizontal, compact ? 14 : UI.s(36))
+                .padding(.vertical, compact ? 10 : UI.s(28))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background { PanelBackground(cornerRadius: compact ? 16 : UI.s(32)) }
-                .padding(.horizontal, compact ? 10 : UI.s(16))
-                .padding(.top, compact ? 8 : 0)
+                .background { PanelBackground() }
+                .padding(.horizontal, outerPadding)
+                .padding(.top, outerPadding)
             Spacer()
                 #if os(macOS)
                 .frame(maxWidth: .infinity)
@@ -92,23 +171,6 @@ private struct TopPanel<Content: View>: View {
                 .onTapGesture { onTapOutside?() }
                 #endif
         }
-    }
-}
-
-/// Durchscheinender Hintergrund für Tafeln über dem Video (Apple: Overlays zurückhaltend und
-/// eher durchscheinend; dichtes Material plus Abdunklung für Lesbarkeit bei hellem Bild).
-struct PanelBackground: View {
-    var cornerRadius: CGFloat
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: cornerRadius)
-            .fill(.regularMaterial)
-            .overlay(RoundedRectangle(cornerRadius: cornerRadius).fill(UI.panelDim))
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius)
-                    .strokeBorder(Color.white.opacity(0.12), lineWidth: UI.s(1))
-            )
-            .environment(\.colorScheme, .dark)
     }
 }
 
@@ -132,15 +194,61 @@ struct StatusCard: View {
         .foregroundStyle(UI.text)
         .padding(UI.s(56))
         .frame(maxWidth: UI.s(1000))
-        .background { PanelBackground(cornerRadius: UI.s(28)) }
+        .background { PanelBackground() }
     }
 }
 
 // MARK: Infoleiste nach dem Umschalten
 
+/// Kopfzeile von Infoleiste und Timeshift-Leiste: Sendernummer, Logo, laufende und nächste
+/// Sendung; rechts eine frei belegte Angabe (Sendezeit bzw. Abstand zum Live-Bild).
+private struct BannerHeader: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var player: PlayerController
+    let trailing: String
+    var compact = false
+
+    var body: some View {
+        let entry = model.currentEntry
+        let name = entry?.group.displayName ?? ""
+        HStack(alignment: .center, spacing: compact ? 12 : UI.s(28)) {
+            Text("\(entry?.number ?? 0)")
+                .font(UI.font(compact ? 30 : 44, .semibold).monospacedDigit())
+            ChannelLogoView(channelName: name, height: compact ? 36 : UI.s(96), maxWidth: compact ? 80 : UI.s(200))
+            VStack(alignment: .leading, spacing: compact ? 2 : UI.s(4)) {
+                Text(player.displayedProgram?.title ?? player.nowPlaying ?? "Keine Programminformation")
+                    .font(UI.font(compact ? 26 : 40, .semibold))
+                    .lineLimit(1)
+                Group {
+                    if let next = player.displayedNextProgram {
+                        Text("\(UI.timeFormatter.string(from: next.startDate)) \(next.title)")
+                    } else {
+                        Text(" ")
+                    }
+                }
+                .font(UI.font(compact ? 20 : 30))
+                .foregroundStyle(UI.secondary)
+                .lineLimit(1)
+            }
+            Spacer(minLength: compact ? 8 : UI.s(24))
+            VStack(alignment: .trailing, spacing: compact ? 2 : UI.s(4)) {
+                Text(trailing)
+                    .font(UI.font(compact ? 22 : 34, .medium).monospacedDigit())
+                    .lineLimit(1)
+                Text(name)
+                    .font(UI.font(compact ? 18 : 24))
+                    .foregroundStyle(UI.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+}
+
 struct InfoBanner: View {
     @ObservedObject var model: AppModel
     @ObservedObject var player: PlayerController
+    /// Uhr oben rechts; aus, solange dort die Sendungsinfo steht.
+    var showClock = true
     @Environment(\.windowSize) private var windowSize
 
     private var isCompact: Bool {
@@ -152,44 +260,31 @@ struct InfoBanner: View {
     }
 
     var body: some View {
-        if let entry = model.currentEntry {
+        if model.currentEntry != nil {
+            let current = player.displayedProgram
             BottomPanel {
-                HStack(spacing: isCompact ? 16 : UI.s(48)) {
-                    VStack(spacing: UI.s(4)) {
-                        Text("\(entry.number)").font(UI.font(isCompact ? 56 : 96, .heavy))
-                        ChannelLogoView(channelName: entry.group.displayName, height: isCompact ? 28 : UI.s(44), maxWidth: isCompact ? 90 : UI.s(180))
-                        Text(entry.group.displayName).font(UI.font(isCompact ? 20 : 26, .semibold)).lineLimit(1)
-                    }
-                    .frame(width: isCompact ? 95 : UI.s(220))
-
-                    VStack(alignment: .leading, spacing: isCompact ? 4 : UI.s(8)) {
-                        let current = player.displayedProgram
-                        let timeString = current.map { "\(Self.formatTime($0.startDate)) – \(Self.formatTime($0.endDate))" } ?? ""
-                        HStack(spacing: isCompact ? 8 : UI.s(16)) {
-                            Text("JETZT").font(UI.font(isCompact ? 18 : 24, .semibold)).foregroundStyle(UI.secondary)
-                            if !timeString.isEmpty {
-                                Text(timeString).font(UI.font(isCompact ? 18 : 24, .semibold)).foregroundStyle(UI.accent)
+                VStack(alignment: .leading, spacing: isCompact ? 8 : UI.s(14)) {
+                    BannerHeader(model: model, player: player,
+                                 trailing: current.map { "\(Self.formatTime($0.startDate)) – \(Self.formatTime($0.endDate))" } ?? "",
+                                 compact: isCompact)
+                    if let current {
+                        TimelineView(.periodic(from: .now, by: 10)) { context in
+                            let date = context.date.addingTimeInterval(-player.currentBehind)
+                            HStack(spacing: isCompact ? 8 : UI.s(18)) {
+                                Text(Self.formatSpan(date.timeIntervalSince(current.startDate)))
+                                ProgressLine(value: current.progress(at: date), height: isCompact ? 4 : UI.s(8))
+                                Text("-" + Self.formatSpan(current.endDate.timeIntervalSince(date)))
                             }
-                        }
-                        Text(current?.title ?? player.nowPlaying ?? "Keine Programminformation")
-                            .font(UI.font(isCompact ? 26 : 40, .bold))
-                            .lineLimit(2)
-
-                        if let next = player.displayedNextProgram {
-                            Text("Danach ab \(Self.formatTime(next.startDate)): \(next.title)")
-                                .font(UI.font(isCompact ? 18 : 24))
-                                .foregroundStyle(UI.secondary)
-                                .lineLimit(1)
+                            .font(UI.font(isCompact ? 18 : 26).monospacedDigit())
                         }
                     }
-
-                    Spacer(minLength: isCompact ? 12 : UI.s(24))
-
-                    VStack(alignment: .trailing, spacing: isCompact ? 8 : UI.s(16)) {
-                        TimelineView(.periodic(from: .now, by: 30)) { context in
-                            Text(context.date, format: .dateTime.hour().minute()).font(UI.font(isCompact ? 30 : 44, .semibold))
-                        }
-                        Badge(text: player.channel?.isHD == false ? "SD" : "HD")
+                    let details = Self.streamDetails(player)
+                    if !details.isEmpty {
+                        Text(details)
+                            .font(UI.font(isCompact ? 16 : 23))
+                            .foregroundStyle(UI.secondary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                 }
                 .foregroundStyle(UI.text)
@@ -199,11 +294,30 @@ struct InfoBanner: View {
                 .help("Klicken für ausführliche Sendungsinfo")
                 #endif
             }
+            .overlay(alignment: .topTrailing) {
+                if showClock && !isCompact { ClockChip() }
+            }
         }
+    }
+
+    /// Empfangsdaten in einer Zeile: Auflösung, Datenrate, Tonspur.
+    static func streamDetails(_ player: PlayerController) -> String {
+        var parts: [String] = []
+        if !player.stats.resolutionLabel.isEmpty { parts.append(player.stats.resolutionLabel) }
+        if !player.stats.bitrateLabel.isEmpty { parts.append(player.stats.bitrateLabel) }
+        let audio = player.audioTrackName
+        if !audio.isEmpty { parts.append("Ton: \(audio)") }
+        return parts.joined(separator: " · ")
     }
 
     static func formatTime(_ date: Date) -> String {
         UI.timeFormatter.string(from: date)
+    }
+
+    /// Dauer als „hh:mm“ (gespielte Zeit und Restzeit einer Sendung).
+    static func formatSpan(_ seconds: TimeInterval) -> String {
+        let minutes = max(Int(seconds / 60), 0)
+        return String(format: "%02d:%02d", minutes / 60, minutes % 60)
     }
 }
 
@@ -212,99 +326,54 @@ struct InfoBanner: View {
 struct TimeshiftBar: View {
     @ObservedObject var model: AppModel
     @ObservedObject var player: PlayerController
+    /// Uhr oben rechts; aus, solange dort die Sendungsinfo steht.
+    var showClock = true
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
             let behind = player.currentBehind
             BottomPanel {
-                VStack(alignment: .leading, spacing: UI.s(18)) {
-                    HStack {
-                        Text("\(model.currentEntry?.number ?? 0) \(model.currentEntry?.group.displayName ?? "")")
-                            .font(UI.font(32, .bold))
-                        if let title = player.displayedProgram?.title ?? player.nowPlaying {
-                            Text("· \(title)").font(UI.font(32)).lineLimit(1)
+                VStack(alignment: .leading, spacing: UI.s(14)) {
+                    BannerHeader(model: model, player: player,
+                                 trailing: player.pausedSince != nil ? "Angehalten · -\(Self.format(behind))"
+                                                                    : "-\(Self.format(behind))")
+                    let maxSeconds = Double(max(model.settings.timeshiftMinutes, 1) * 60)
+                    HStack(spacing: UI.s(18)) {
+                        Text("-\(model.settings.timeshiftMinutes) min")
+                        GeometryReader { geo in
+                            let share = min(max(behind / maxSeconds, 0), 1)
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(UI.track)
+                                Capsule().fill(UI.progress)
+                                    .frame(width: max(geo.size.width * (1 - share), UI.s(8)))
+                            }
+                            #if os(macOS)
+                            .contentShape(Rectangle())
+                            .onTapGesture { location in
+                                let ratio = min(max(location.x / max(geo.size.width, 1), 0), 1)
+                                player.seekToBehind(seconds: (1.0 - ratio) * maxSeconds)
+                                model.showBanner()
+                            }
+                            .help("Klicken zum Springen im Puffer")
+                            #endif
                         }
-                        Spacer()
-                        Text(player.pausedSince != nil ? "Angehalten · \(Self.format(behind)) hinter Live"
-                                                       : "\(Self.format(behind)) hinter Live")
-                            .font(UI.font(32, .bold))
-                            .foregroundStyle(UI.accent)
+                        .frame(height: UI.s(8))
+                        Text("Live")
                     }
-                    GeometryReader { geo in
-                        let maxSeconds = Double(max(model.settings.timeshiftMinutes, 1) * 60)
-                        let share = min(max(behind / maxSeconds, 0), 1)
-                        ZStack(alignment: .trailing) {
-                            Capsule().fill(Color.white.opacity(0.15))
-                            Capsule().fill(Color.white.opacity(0.5))
-                                .frame(width: max(geo.size.width * share, UI.s(8)))
-                        }
-                        #if os(macOS)
-                        .contentShape(Rectangle())
-                        .onTapGesture { location in
-                            let ratio = min(max(location.x / max(geo.size.width, 1), 0), 1)
-                            let targetBehind = (1.0 - ratio) * maxSeconds
-                            player.seekToBehind(seconds: targetBehind)
-                            model.showBanner()
-                        }
-                        .help("Klicken zum Springen im Puffer")
-                        #endif
-                    }
-                    .frame(height: UI.s(12))
+                    .font(UI.font(26).monospacedDigit())
 
-                    #if os(macOS)
-                    HStack(spacing: UI.s(14)) {
-                        timeshiftButton(icon: player.pausedSince != nil ? "play.fill" : "pause.fill",
-                                        label: player.pausedSince != nil ? "Weiter" : "Pause") {
-                            player.togglePause()
-                            model.showBanner()
-                        }
-                        timeshiftButton(icon: "gobackward.30", label: "−30 s") {
-                            player.jump(seconds: -30)
-                            model.showBanner()
-                        }
-                        timeshiftButton(icon: "goforward.30", label: "+30 s") {
-                            player.jump(seconds: 30)
-                            model.showBanner()
-                        }
-                        timeshiftButton(icon: "dot.radiowaves.left.and.right", label: "Zum Live-Bild", accent: true) {
-                            player.goLive()
-                        }
-                        Spacer()
-                        timeshiftButton(icon: "info.circle", label: "Sendungsinfo") {
-                            model.openInfoPanel()
-                        }
-                        timeshiftButton(icon: "list.bullet", label: "Senderliste") {
-                            model.openChannelList()
-                        }
-                    }
-                    #else
                     Text("\(UI.playPause): weiter/anhalten · \(UI.leftRight): spulen (10 s, 30 s, 1 m, 3 m, 5 m) · rechts bis zum Ende: Live")
-                        .font(UI.font(24))
+                        .font(UI.font(23))
                         .foregroundStyle(UI.secondary)
-                    #endif
+                        .lineLimit(1)
                 }
                 .foregroundStyle(UI.text)
             }
-        }
-    }
-
-    #if os(macOS)
-    private func timeshiftButton(icon: String, label: String, accent: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: UI.s(8)) {
-                Image(systemName: icon)
-                Text(label)
+            .overlay(alignment: .topTrailing) {
+                if showClock { ClockChip() }
             }
-            .font(UI.font(22, .semibold))
-            .foregroundStyle(accent ? Color.black : UI.text)
-            .padding(.horizontal, UI.s(20))
-            .padding(.vertical, UI.s(10))
-            .background(accent ? UI.accent : Color.white.opacity(0.14), in: Capsule())
         }
-        .buttonStyle(.plain)
-        .focusable(false)
     }
-    #endif
 
     static func format(_ seconds: TimeInterval) -> String {
         let total = Int(seconds.rounded())
@@ -338,14 +407,28 @@ struct InfoPanel: View {
         }
     }
 
+    private var channelLine: String {
+        "\(model.currentEntry?.number ?? 0) \(model.currentEntry?.group.displayName ?? "")"
+    }
+
     private var compactBody: some View {
         TopPanel(onTapOutside: { model.overlay = .none }, compact: true) {
             VStack(alignment: .leading, spacing: 8) {
-                pillRow(compact: true)
+                HStack(spacing: 8) {
+                    buttonRow(model.availableInfoPills, startIndex: 0, size: 28, spacing: 8)
+                    if model.availableInfoPills.indices.contains(selection) {
+                        Text(title(for: model.availableInfoPills[selection]))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(UI.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    closeButton(size: 28)
+                }
 
                 HStack(spacing: 8) {
                     ChannelLogoView(channelName: model.currentEntry?.group.displayName ?? "", height: 16, maxWidth: 50)
-                    Text("\(player.isTimeshifted ? "ZEITVERSETZT" : "JETZT") · \(model.currentEntry?.number ?? 0) \(model.currentEntry?.group.displayName ?? "")")
+                    Text("\(player.isTimeshifted ? "Zeitversetzt" : "Jetzt") · \(channelLine)")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(UI.secondary)
                         .lineLimit(1)
@@ -355,23 +438,11 @@ struct InfoPanel: View {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("\(Self.formatTime(current.startDate)) – \(Self.formatTime(current.endDate))")
                             .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(UI.accent)
                         Text(current.title)
                             .font(.system(size: 17, weight: .bold))
                             .lineLimit(1)
                     }
-                    TimelineView(.periodic(from: .now, by: 10)) { context in
-                        let effectiveDate = context.date.addingTimeInterval(-player.currentBehind)
-                        let progress = current.progress(at: effectiveDate)
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Color.white.opacity(0.15))
-                                Capsule().fill(UI.accent)
-                                    .frame(width: max(geo.size.width * progress, 3))
-                            }
-                        }
-                        .frame(height: 3)
-                    }
+                    programProgress(current, height: 3)
                     if let subtitle = current.subtitle ?? current.description {
                         Text(subtitle)
                             .font(.system(size: 12))
@@ -391,202 +462,67 @@ struct InfoPanel: View {
                         .lineLimit(1)
                 }
 
-                HStack(spacing: 12) {
-                    if !player.stats.resolutionLabel.isEmpty {
-                        Label(player.stats.resolutionLabel, systemImage: "tv")
-                    }
-                    if !player.stats.bitrateLabel.isEmpty {
-                        Label(player.stats.bitrateLabel, systemImage: "speedometer")
-                    }
-                    Label(player.stats.lossLabel,
-                          systemImage: player.stats.lostPictures > 0 ? "exclamationmark.triangle" : "checkmark.shield")
-                        .foregroundStyle(player.stats.lostPictures > 0 ? Color.orange : UI.secondary)
-                }
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(UI.secondary)
-                .lineLimit(1)
+                statsRow(full: false)
+                    .font(.system(size: 11, weight: .medium))
             }
             .foregroundStyle(UI.text)
         }
     }
 
-    /// Schalter als Symbole (Ton, Untertitel, Von Anfang an, Mediathek, Einstellungen); die
-    /// Beschriftung des gewählten Schalters steht daneben, auf dem Mac zusätzlich als Tooltip.
-    private func pillRow(compact: Bool) -> some View {
-        let pills = model.availableInfoPills
-        return HStack(spacing: compact ? 8 : UI.s(16)) {
-            ForEach(0..<pills.count, id: \.self) { index in
-                iconPill(pills[index], selected: selection == index, compact: compact)
-                    #if os(macOS)
-                    .contentShape(Capsule())
-                    .onHover { hovering in
-                        if hovering { model.overlay = .info(selection: index) }
-                    }
-                    .onTapGesture {
-                        model.executeInfoPill(at: index)
-                    }
-                    .help(title(for: pills[index]))
-                    #endif
-            }
-            if pills.indices.contains(selection) {
-                Text(title(for: pills[selection]))
-                    .font(compact ? .system(size: 12, weight: .medium) : UI.font(24, .medium))
-                    .foregroundStyle(UI.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .padding(.leading, compact ? 4 : UI.s(8))
-            }
-            Spacer(minLength: compact ? 8 : UI.s(16))
-            #if os(macOS)
-            Button(action: { model.overlay = .none }) {
-                Image(systemName: "xmark")
-                    .font(compact ? .system(size: 12, weight: .bold) : UI.font(24, .bold))
-                    .foregroundStyle(UI.text)
-                    .frame(width: compact ? 28 : UI.s(56), height: compact ? 28 : UI.s(56))
-                    .background(Color.white.opacity(0.12), in: Circle())
-            }
-            .buttonStyle(.plain)
-            .focusable(false)
-            .help("Schließen")
-            #endif
+    private func programProgress(_ program: EPGProgram, height: CGFloat) -> some View {
+        TimelineView(.periodic(from: .now, by: 10)) { context in
+            ProgressLine(value: program.progress(at: context.date.addingTimeInterval(-player.currentBehind)),
+                         height: height)
         }
     }
 
-    private func iconPill(_ pill: AppModel.InfoPill, selected: Bool, compact: Bool) -> some View {
-        Image(systemName: icon(for: pill))
-            .font(compact ? .system(size: 13, weight: .semibold) : UI.font(26, .semibold))
-            .foregroundStyle(selected ? Color.black : UI.text)
-            .frame(width: compact ? 34 : UI.s(76), height: compact ? 28 : UI.s(56))
-            .background(selected ? UI.text : Color.white.opacity(0.14), in: Capsule())
-            .scaleEffect(selected && !compact ? 1.08 : 1)
-            .shadow(color: .black.opacity(selected && !compact ? 0.45 : 0), radius: 8, y: 4)
-            .animation(.easeOut(duration: 0.15), value: selected)
+    /// Eine Reihe runder Knöpfe; `startIndex` ist der fortlaufende Index des ersten Knopfs.
+    /// In einer Dreierreihe ist der mittlere Knopf größer.
+    private func buttonRow(_ pills: [AppModel.InfoPill], startIndex: Int, size: CGFloat, spacing: CGFloat,
+                           emphasizeCenter: Bool = false) -> some View {
+        HStack(spacing: spacing) {
+            ForEach(0..<pills.count, id: \.self) { column in
+                let index = startIndex + column
+                RoundButton(icon: icon(for: pills[column]), selected: selection == index,
+                            size: emphasizeCenter && pills.count == 3 && column == 1 ? size * 1.22 : size)
+                    #if os(macOS)
+                    .contentShape(Circle())
+                    .onHover { hovering in
+                        if hovering { model.overlay = .info(selection: index) }
+                    }
+                    .onTapGesture { model.executeInfoPill(at: index) }
+                    .help(title(for: pills[column]))
+                    #endif
+            }
+        }
+    }
+
+    @ViewBuilder private func closeButton(size: CGFloat) -> some View {
+        #if os(macOS)
+        Button(action: { model.overlay = .none }) {
+            Image(systemName: "xmark")
+                .font(.system(size: size * 0.4, weight: .bold))
+                .foregroundStyle(UI.text)
+                .frame(width: size, height: size)
+                .background(UI.buttonFill, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .help("Schließen")
+        #endif
     }
 
     private func icon(for pill: AppModel.InfoPill) -> String {
         switch pill {
         case .audio: return "speaker.wave.2"
         case .subtitle: return "captions.bubble"
+        case .settings: return "gearshape"
+        case .rewind: return "gobackward"
+        case .playPause: return player.pausedSince != nil ? "play.fill" : "pause.fill"
+        case .forward: return "goforward"
         case .restartHLS: return "backward.end"
         case .searchMediathek: return "magnifyingglass"
-        case .settings: return "gearshape"
-        }
-    }
-
-    private var fullBody: some View {
-        TopPanel(onTapOutside: { model.overlay = .none }) {
-            VStack(alignment: .leading, spacing: UI.s(28)) {
-                pillRow(compact: false)
-
-                // Sendungsinformationen (Jetzt & Danach)
-                HStack(alignment: .top, spacing: UI.s(48)) {
-                    // JETZT
-                    VStack(alignment: .leading, spacing: UI.s(10)) {
-                        HStack(spacing: UI.s(12)) {
-                            ChannelLogoView(channelName: model.currentEntry?.group.displayName ?? "", height: UI.s(28), maxWidth: UI.s(90))
-                            Text("\(player.isTimeshifted ? "ZEITVERSETZT" : "JETZT") · \(model.currentEntry?.number ?? 0) \(model.currentEntry?.group.displayName ?? "")")
-                                .font(UI.font(24, .semibold))
-                                .foregroundStyle(UI.secondary)
-                        }
-
-                        if let current = player.displayedProgram {
-                            HStack(spacing: UI.s(16)) {
-                                Text("\(Self.formatTime(current.startDate)) – \(Self.formatTime(current.endDate))")
-                                    .font(UI.font(26, .bold))
-                                    .foregroundStyle(UI.accent)
-                                Text(current.title)
-                                    .font(UI.font(38, .bold))
-                                    .lineLimit(2)
-                            }
-
-                            TimelineView(.periodic(from: .now, by: 10)) { context in
-                                let effectiveDate = context.date.addingTimeInterval(-player.currentBehind)
-                                let progress = current.progress(at: effectiveDate)
-                                GeometryReader { geo in
-                                    ZStack(alignment: .leading) {
-                                        Capsule().fill(Color.white.opacity(0.15))
-                                        Capsule().fill(UI.accent)
-                                            .frame(width: max(geo.size.width * progress, UI.s(6)))
-                                    }
-                                }
-                                .frame(height: UI.s(6))
-                            }
-
-                            if let subtitle = current.subtitle {
-                                Text(subtitle)
-                                    .font(UI.font(24, .medium))
-                                    .foregroundStyle(UI.secondary)
-                                    .lineLimit(2)
-                            }
-
-                            if let desc = current.description {
-                                Text(desc)
-                                    .font(UI.font(22))
-                                    .foregroundStyle(UI.secondary)
-                                    .lineLimit(3)
-                            }
-                        } else {
-                            Text(player.nowPlaying ?? "Keine Programminformation")
-                                .font(UI.font(40, .bold))
-                            Text("Ausführliche Programmdaten werden aus dem laufenden Stream geladen.")
-                                .font(UI.font(24))
-                                .foregroundStyle(UI.secondary)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    // DANACH
-                    if let next = player.displayedNextProgram {
-                        VStack(alignment: .leading, spacing: UI.s(8)) {
-                            Text("DANACH · Ab \(Self.formatTime(next.startDate))")
-                                .font(UI.font(24, .semibold))
-                                .foregroundStyle(UI.secondary)
-                            Text(next.title)
-                                .font(UI.font(32, .bold))
-                                .lineLimit(2)
-                            if let sub = next.subtitle ?? next.description {
-                                Text(sub)
-                                    .font(UI.font(22))
-                                    .foregroundStyle(UI.secondary)
-                                    .lineLimit(3)
-                            }
-                        }
-                        .frame(width: UI.s(420), alignment: .leading)
-                        .padding(.leading, UI.s(24))
-                        .overlay(alignment: .leading) {
-                            Rectangle().fill(Color.white.opacity(0.12)).frame(width: UI.s(2))
-                        }
-                    }
-                }
-
-                // Stream-Qualität & Signal (VLC-Statistiken + Tuner)
-                HStack(spacing: UI.s(20)) {
-                    if !player.stats.resolutionLabel.isEmpty {
-                        Label(player.stats.resolutionLabel, systemImage: "tv")
-                    }
-                    if !player.stats.bitrateLabel.isEmpty {
-                        Label(player.stats.bitrateLabel, systemImage: "speedometer")
-                    }
-                    Label(player.stats.lossLabel,
-                          systemImage: player.stats.lostPictures > 0 ? "exclamationmark.triangle" : "checkmark.shield")
-                        .foregroundStyle(player.stats.lostPictures > 0 ? Color.orange : UI.secondary)
-
-                    if let signal = player.stats.signalLabel {
-                        Label(signal, systemImage: "antenna.radiowaves.left.and.right")
-                    }
-                    if let tuner = player.stats.tunerLabel {
-                        Label(tuner, systemImage: "cpu")
-                    }
-                }
-                .font(UI.font(20, .medium))
-                .foregroundStyle(UI.secondary)
-                .padding(.top, UI.s(4))
-
-                Text("\(UI.leftRight): auswählen · \(UI.select): Aktion ausführen · \(UI.back)\(UI.swipeHint(" oder nach oben wischen")): schließen")
-                    .font(UI.font(22))
-                    .foregroundStyle(UI.secondary)
-            }
-            .foregroundStyle(UI.text)
+        case .epgOverview: return "calendar.day.timeline.left"
         }
     }
 
@@ -594,9 +530,141 @@ struct InfoPanel: View {
         switch pill {
         case .audio: return "Ton: \(player.audioTrackName)"
         case .subtitle: return "Untertitel: \(player.subtitleName)"
+        case .settings: return "Einstellungen"
+        case .rewind: return "Zurückspulen"
+        case .playPause: return player.pausedSince != nil ? "Weiter" : "Anhalten"
+        case .forward: return "Vorspulen"
         case .restartHLS: return "Von Anfang an"
         case .searchMediathek: return "In Mediathek suchen"
-        case .settings: return "Einstellungen"
+        case .epgOverview: return "Programmübersicht"
+        }
+    }
+
+    /// Knopfreihen in der Mitte der Tafel; darunter die Beschriftung des gewählten Knopfs.
+    private var buttonGrid: some View {
+        let rows = model.infoPillRows
+        let grid = GridNavigation(rowLengths: rows.map(\.count))
+        let pills = rows.flatMap { $0 }
+        return VStack(spacing: UI.s(16)) {
+            ForEach(0..<rows.count, id: \.self) { row in
+                buttonRow(rows[row], startIndex: grid.startIndex(ofRow: row), size: UI.s(84),
+                          spacing: UI.s(18), emphasizeCenter: true)
+            }
+            Text(pills.indices.contains(selection) ? title(for: pills[selection]) : " ")
+                .font(UI.font(24, .medium))
+                .foregroundStyle(UI.secondary)
+                .lineLimit(1)
+                .frame(width: UI.s(360))
+        }
+    }
+
+    private var nowColumn: some View {
+        VStack(alignment: .leading, spacing: UI.s(10)) {
+            HStack(spacing: UI.s(12)) {
+                ChannelLogoView(channelName: model.currentEntry?.group.displayName ?? "", height: UI.s(28), maxWidth: UI.s(90))
+                Text(player.isTimeshifted ? "Zeitversetzt · \(channelLine)" : "Jetzt · \(channelLine)")
+                    .font(UI.font(24, .semibold))
+                    .foregroundStyle(UI.secondary)
+                    .lineLimit(1)
+            }
+            if let current = player.displayedProgram {
+                Text("\(Self.formatTime(current.startDate)) – \(Self.formatTime(current.endDate))")
+                    .font(UI.font(26, .medium).monospacedDigit())
+                Text(current.title)
+                    .font(UI.font(36, .bold))
+                    .lineLimit(2)
+                programProgress(current, height: UI.s(6))
+                if let subtitle = current.subtitle {
+                    Text(subtitle)
+                        .font(UI.font(24, .medium))
+                        .lineLimit(1)
+                }
+                if let desc = current.description {
+                    Text(desc)
+                        .font(UI.font(23))
+                        .foregroundStyle(UI.secondary)
+                        .lineLimit(4)
+                }
+            } else {
+                Text(player.nowPlaying ?? "Keine Programminformation")
+                    .font(UI.font(36, .bold))
+                    .lineLimit(2)
+                Text("Ausführliche Programmdaten werden aus dem laufenden Stream geladen.")
+                    .font(UI.font(23))
+                    .foregroundStyle(UI.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder private var nextColumn: some View {
+        if let next = player.displayedNextProgram {
+            VStack(alignment: .leading, spacing: UI.s(10)) {
+                Text("Danach")
+                    .font(UI.font(24, .semibold))
+                    .foregroundStyle(UI.secondary)
+                Text("\(Self.formatTime(next.startDate)) – \(Self.formatTime(next.endDate))")
+                    .font(UI.font(26, .medium).monospacedDigit())
+                Text(next.title)
+                    .font(UI.font(36, .bold))
+                    .lineLimit(2)
+                if let sub = next.subtitle ?? next.description {
+                    Text(sub)
+                        .font(UI.font(23))
+                        .foregroundStyle(UI.secondary)
+                        .lineLimit(5)
+                }
+            }
+        } else {
+            Color.clear.frame(height: 1)
+        }
+    }
+
+    /// Empfangsdaten (VLC-Statistiken, in der vollen Tafel zusätzlich Tunerwerte).
+    private func statsRow(full: Bool) -> some View {
+        HStack(spacing: full ? UI.s(20) : 12) {
+            if !player.stats.resolutionLabel.isEmpty {
+                Label(player.stats.resolutionLabel, systemImage: "tv")
+            }
+            if !player.stats.bitrateLabel.isEmpty {
+                Label(player.stats.bitrateLabel, systemImage: "speedometer")
+            }
+            Label(player.stats.lossLabel,
+                  systemImage: player.stats.lostPictures > 0 ? "exclamationmark.triangle" : "checkmark.shield")
+                .foregroundStyle(player.stats.lostPictures > 0 ? Color.orange : UI.secondary)
+            if full, let signal = player.stats.signalLabel {
+                Label(signal, systemImage: "antenna.radiowaves.left.and.right")
+            }
+            if full, let tuner = player.stats.tunerLabel {
+                Label(tuner, systemImage: "cpu")
+            }
+        }
+        .foregroundStyle(UI.secondary)
+        .lineLimit(1)
+    }
+
+    /// Volle Tafel: links die laufende, rechts die nächste Sendung, dazwischen die Knopfreihen.
+    private var fullBody: some View {
+        TopPanel(onTapOutside: { model.overlay = .none }) {
+            VStack(alignment: .leading, spacing: UI.s(20)) {
+                HStack(alignment: .top, spacing: UI.s(36)) {
+                    nowColumn
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                    buttonGrid
+                    nextColumn
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                HStack(spacing: UI.s(20)) {
+                    statsRow(full: true)
+                        .font(UI.font(23, .medium))
+                    Spacer(minLength: UI.s(16))
+                    Text("\(UI.leftRight), \(UI.upDown): auswählen · \(UI.select): ausführen · \(UI.back): schließen")
+                        .font(UI.font(23))
+                        .foregroundStyle(UI.secondary)
+                        .lineLimit(1)
+                    closeButton(size: UI.s(56))
+                }
+            }
+            .foregroundStyle(UI.text)
         }
     }
 
@@ -626,11 +694,11 @@ struct ChannelListOverlay: View {
     }
 
     private let specialRowHeight: CGFloat = UI.s(58)
-    private let sectionHeaderRecentHeight: CGFloat = UI.s(32)
-    private let sectionHeaderAllHeight: CGFloat = UI.s(34)
     private let channelRowHeight: CGFloat = UI.s(74)
     private let settingsRowHeight: CGFloat = UI.s(68)
     private let itemSpacing: CGFloat = UI.s(6)
+    /// Trennzeile mit Abschnittsname über „Zuletzt gesehen“ und „Alle Sender“.
+    private let sectionHeaderHeight: CGFloat = UI.s(52)
 
     private func itemMidY(for targetID: String) -> CGFloat {
         var y: CGFloat = UI.s(8) // oberes padding
@@ -641,7 +709,7 @@ struct ChannelListOverlay: View {
         y += specialRowHeight + itemSpacing
 
         if !model.recentEntries.isEmpty {
-            y += sectionHeaderRecentHeight + itemSpacing
+            y += sectionHeaderHeight + itemSpacing
             for entry in model.recentEntries {
                 let id = "recent-\(entry.number)"
                 if id == targetID {
@@ -649,9 +717,9 @@ struct ChannelListOverlay: View {
                 }
                 y += channelRowHeight + itemSpacing
             }
+            y += sectionHeaderHeight + itemSpacing
         }
 
-        y += sectionHeaderAllHeight + itemSpacing
         for entry in model.lineup?.entries ?? [] {
             let id = "channel-\(entry.number)"
             if id == targetID {
@@ -671,10 +739,11 @@ struct ChannelListOverlay: View {
         var h: CGFloat = UI.s(16)
         h += specialRowHeight + itemSpacing
         if !model.recentEntries.isEmpty {
-            h += sectionHeaderRecentHeight + itemSpacing + CGFloat(model.recentEntries.count) * (channelRowHeight + itemSpacing)
+            h += CGFloat(model.recentEntries.count) * (channelRowHeight + itemSpacing)
+            h += 2 * (sectionHeaderHeight + itemSpacing)
         }
         let channelCount = CGFloat(model.lineup?.entries.count ?? 0)
-        h += sectionHeaderAllHeight + itemSpacing + channelCount * (channelRowHeight + itemSpacing)
+        h += channelCount * (channelRowHeight + itemSpacing)
         h += settingsRowHeight
         return h
     }
@@ -693,8 +762,10 @@ struct ChannelListOverlay: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: UI.s(14)) {
+        VStack(alignment: .leading, spacing: UI.s(12)) {
+          sectionChips
+          HStack(alignment: .top, spacing: isCompact ? 0 : UI.s(24)) {
+            VStack(alignment: .leading, spacing: UI.s(12)) {
                 GeometryReader { listGeo in
                     ZStack(alignment: .topLeading) {
                         VStack(alignment: .leading, spacing: itemSpacing) {
@@ -705,27 +776,15 @@ struct ChannelListOverlay: View {
                             .id("epgOverview")
 
                             if !model.recentEntries.isEmpty {
-                                Text("ZULETZT GESEHEN")
-                                    .font(UI.font(18, .bold))
-                                    .foregroundStyle(UI.secondary.opacity(0.85))
-                                    .padding(.top, UI.s(8))
-                                    .padding(.bottom, UI.s(2))
-                                    .padding(.horizontal, UI.s(20))
-                                    .frame(height: sectionHeaderRecentHeight, alignment: .leading)
+                                sectionHeader("Zuletzt gesehen", icon: "clock.arrow.circlepath")
                                 ForEach(model.recentEntries) { entry in
                                     row(entry, isRecentSection: true, selected: selectedID == "recent-\(entry.number)")
                                         .frame(height: channelRowHeight)
                                         .id("recent-\(entry.number)")
                                 }
+                                sectionHeader("Alle Sender", icon: "list.bullet")
                             }
 
-                            Text("ALLE SENDER")
-                                .font(UI.font(18, .bold))
-                                .foregroundStyle(UI.secondary.opacity(0.85))
-                                .padding(.top, UI.s(10))
-                                .padding(.bottom, UI.s(2))
-                                .padding(.horizontal, UI.s(20))
-                                .frame(height: sectionHeaderAllHeight, alignment: .leading)
                             ForEach(model.lineup?.entries ?? []) { entry in
                                 row(entry, isRecentSection: false, selected: selectedID == "channel-\(entry.number)")
                                     .frame(height: channelRowHeight)
@@ -743,6 +802,7 @@ struct ChannelListOverlay: View {
                     }
                     .frame(width: listGeo.size.width, height: listGeo.size.height, alignment: .topLeading)
                     .clipped()
+                    .background { PanelBackground() }
                     .onAppear {
                         viewportHeight = listGeo.size.height
                         updateScroll(animated: false, viewportHeight: listGeo.size.height)
@@ -756,40 +816,35 @@ struct ChannelListOverlay: View {
                     updateScroll(animated: true, viewportHeight: viewportHeight)
                 }
 
-                Text("\(UI.select): umschalten · \(UI.back): schließen")
-                    .font(UI.font(22))
-                    .foregroundStyle(UI.secondary)
-                    .padding(.horizontal, UI.s(20))
             }
-            .padding(.top, isCompact ? compactTopPadding : UI.s(44))
-            .padding(.bottom, isCompact ? 16 : UI.s(44))
-            .padding(.horizontal, isCompact ? 12 : UI.s(20))
-            .frame(width: isCompact ? windowSize.width : UI.s(760))
+            .frame(width: isCompact ? nil : UI.s(760))
             .frame(maxHeight: .infinity)
-            .background(Color(red: 0.055, green: 0.063, blue: 0.086).opacity(0.97))
-            .overlay(alignment: .trailing) {
-                if !isCompact {
-                    Rectangle().fill(Color.white.opacity(0.10)).frame(width: 1)
-                }
-            }
             .foregroundStyle(UI.text)
 
             if !isCompact {
                 // Rechte Seite: EPG-Detailansicht für den fokussierten Sender
-                ZStack(alignment: .topLeading) {
-                    Color.black.opacity(0.7)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            model.overlay = .none
-                        }
-
+                VStack(alignment: .leading, spacing: UI.s(12)) {
                     if let entry = selectedChannelEntry {
                         epgDetailPane(for: entry)
-                            .padding(UI.s(48))
+                            .padding(UI.s(32))
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .background { PanelBackground() }
                     }
+                    Spacer(minLength: 0)
+                    chip("\(UI.select): umschalten · \(UI.back): schließen", active: false)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
+          }
+        }
+        .padding(.horizontal, isCompact ? 10 : UI.edgeH)
+        .padding(.top, isCompact ? compactTopPadding : UI.edgeV)
+        .padding(.bottom, isCompact ? 10 : UI.edgeV)
+        .background {
+            // Kein Abdunkeln des Bilds; ein Klick neben die Tafeln schließt (Mac).
+            Color.black.opacity(0.001)
+                .contentShape(Rectangle())
+                .onTapGesture { model.overlay = .none }
         }
         .ignoresSafeArea()
         #if os(macOS)
@@ -798,6 +853,45 @@ struct ChannelListOverlay: View {
             scrollOffset = max(minOffset, min(0, scrollOffset + dy))
         }
         #endif
+    }
+
+    /// Pille über der Liste; die Pille des Abschnitts mit der Auswahl ist hell.
+    private func chip(_ text: String, active: Bool) -> some View {
+        Text(text)
+            .font(UI.font(23, .medium))
+            .foregroundStyle(UI.text)
+            .lineLimit(1)
+            .padding(.horizontal, UI.s(20))
+            .padding(.vertical, UI.s(6))
+            .background { PanelBackground(cornerRadius: UI.s(40), selected: active) }
+    }
+
+    /// Abschnittskopf in der Liste: Symbol, Name und eine Linie bis zum rechten Rand.
+    private func sectionHeader(_ title: String, icon: String) -> some View {
+        HStack(spacing: UI.s(12)) {
+            Image(systemName: icon)
+            Text(title.uppercased())
+                .tracking(UI.s(2))
+            Rectangle()
+                .fill(Color.white.opacity(0.25))
+                .frame(height: max(UI.s(2), 1))
+        }
+        .font(UI.font(22, .semibold))
+        .foregroundStyle(UI.text.opacity(0.65))
+        .padding(.horizontal, UI.s(8))
+        .frame(height: sectionHeaderHeight, alignment: .bottom)
+        .padding(.bottom, 0)
+    }
+
+    private var sectionChips: some View {
+        HStack(spacing: UI.s(10)) {
+            chip("Übersicht", active: selectedID == "epgOverview")
+            if !model.recentEntries.isEmpty {
+                chip("Zuletzt gesehen", active: selectedID.hasPrefix("recent-"))
+            }
+            chip("Alle Sender", active: selectedID.hasPrefix("channel-"))
+            chip("Einstellungen", active: selectedID == "settings")
+        }
     }
 
     private func updateScroll(animated: Bool, viewportHeight: CGFloat) {
@@ -838,7 +932,7 @@ struct ChannelListOverlay: View {
                             Badge(text: "SD")
                         }
                         if isCurrent {
-                            Badge(text: "LÄUFT")
+                            Badge(text: "Läuft")
                         }
                     }
                 }
@@ -850,9 +944,9 @@ struct ChannelListOverlay: View {
             // JETZT
             VStack(alignment: .leading, spacing: UI.s(12)) {
                 HStack {
-                    Text("JETZT")
-                        .font(UI.font(22, .bold))
-                        .foregroundStyle(UI.accent)
+                    Text("Jetzt")
+                        .font(UI.font(23, .bold))
+                        .foregroundStyle(UI.text)
                     if let current {
                         Text("· \(Self.formatTime(current.startDate)) – \(Self.formatTime(current.endDate))")
                             .font(UI.font(22, .medium))
@@ -867,15 +961,7 @@ struct ChannelListOverlay: View {
                         .lineLimit(2)
 
                     TimelineView(.periodic(from: .now, by: 10)) { context in
-                        let progress = current.progress(at: context.date)
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Color.white.opacity(0.15))
-                                Capsule().fill(UI.accent)
-                                    .frame(width: max(geo.size.width * progress, UI.s(6)))
-                            }
-                        }
-                        .frame(height: UI.s(6))
+                        ProgressLine(value: current.progress(at: context.date), height: UI.s(6))
                     }
 
                     if let subtitle = current.subtitle, !subtitle.isEmpty, subtitle != "(null)" {
@@ -900,15 +986,13 @@ struct ChannelListOverlay: View {
                         .foregroundStyle(UI.secondary.opacity(0.8))
                 }
             }
-            .padding(UI.s(24))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: UI.s(20)))
 
             // DANACH
             if let next {
                 VStack(alignment: .leading, spacing: UI.s(8)) {
-                    Text("DANACH · Ab \(Self.formatTime(next.startDate))")
-                        .font(UI.font(20, .bold))
+                    Text("Danach · \(Self.formatTime(next.startDate))")
+                        .font(UI.font(23, .bold))
                         .foregroundStyle(UI.secondary)
                     Text(next.title)
                         .font(UI.font(26, .bold))
@@ -922,9 +1006,7 @@ struct ChannelListOverlay: View {
                             .lineLimit(2)
                     }
                 }
-                .padding(UI.s(20))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: UI.s(16)))
             }
 
             #if os(macOS)
@@ -935,10 +1017,10 @@ struct ChannelListOverlay: View {
                 }) {
                     Label(isCurrent ? "Weiter schauen" : "Umschalten", systemImage: "play.fill")
                         .font(UI.font(22, .semibold))
-                        .foregroundStyle(Color.black)
+                        .foregroundStyle(UI.text)
                         .padding(.horizontal, UI.s(24))
                         .padding(.vertical, UI.s(12))
-                        .background(UI.accent, in: Capsule())
+                        .background(UI.selectedFill, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .focusable(false)
@@ -953,7 +1035,7 @@ struct ChannelListOverlay: View {
                             .foregroundStyle(UI.text)
                             .padding(.horizontal, UI.s(24))
                             .padding(.vertical, UI.s(12))
-                            .background(Color.white.opacity(0.14), in: Capsule())
+                            .background(UI.buttonFill, in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .focusable(false)
@@ -969,7 +1051,7 @@ struct ChannelListOverlay: View {
                             .foregroundStyle(UI.text)
                             .padding(.horizontal, UI.s(24))
                             .padding(.vertical, UI.s(12))
-                            .background(Color.white.opacity(0.14), in: Capsule())
+                            .background(UI.buttonFill, in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .focusable(false)
@@ -977,7 +1059,6 @@ struct ChannelListOverlay: View {
             }
             #endif
 
-            Spacer(minLength: 0)
         }
     }
 
@@ -991,21 +1072,20 @@ struct ChannelListOverlay: View {
                 if let icon {
                     Image(systemName: icon)
                         .font(UI.font(26, .semibold))
-                        .foregroundStyle(selected ? Color.black : UI.accent)
+                        .foregroundStyle(UI.text)
                 }
                 Text(title)
                     .font(UI.font(28, .semibold))
-                    .foregroundStyle(selected ? Color.black : UI.text)
+                    .foregroundStyle(UI.text)
                 Spacer()
                 Image(systemName: "chevron.right")
                     .font(UI.font(20, .semibold))
-                    .foregroundStyle(selected ? Color.black.opacity(0.6) : UI.secondary.opacity(0.6))
+                    .foregroundStyle(UI.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, UI.s(20))
             .padding(.vertical, UI.s(11))
-            .background(selected ? UI.text : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: UI.s(14)))
-            .overlay(RoundedRectangle(cornerRadius: UI.s(14)).stroke(Color.white.opacity(selected ? 0 : 0.2), lineWidth: UI.s(1.5)))
+            .background(selected ? UI.selectedFill : Color.clear, in: RoundedRectangle(cornerRadius: UI.s(10)))
             .focusLift(selected)
         }
         .buttonStyle(ListRowButtonStyle())
@@ -1015,10 +1095,8 @@ struct ChannelListOverlay: View {
     }
 
     private func settingsRow(selected: Bool) -> some View {
-        let ink: Color = selected ? .black : UI.text
-        let quiet: Color = selected ? Color(white: 0.3) : UI.secondary
-        let bg = selected ? UI.text : Color.white.opacity(0.08)
-        let strokeColor = selected ? Color.clear : Color.white.opacity(0.18)
+        let ink = UI.text
+        let quiet: Color = selected ? UI.text : UI.secondary
 
         return Button(action: {
             model.overlay = .none
@@ -1027,7 +1105,7 @@ struct ChannelListOverlay: View {
             HStack(spacing: UI.s(16)) {
                 Image(systemName: "gearshape.fill")
                     .font(UI.font(26, .semibold))
-                    .foregroundStyle(selected ? Color.black : UI.accent)
+                    .foregroundStyle(UI.text)
                     .frame(width: UI.s(48), alignment: .center)
                 VStack(alignment: .leading, spacing: UI.s(2)) {
                     Text("Einstellungen")
@@ -1046,11 +1124,7 @@ struct ChannelListOverlay: View {
             }
             .padding(.horizontal, UI.s(20))
             .padding(.vertical, UI.s(12))
-            .background(bg, in: RoundedRectangle(cornerRadius: UI.s(14)))
-            .overlay(
-                RoundedRectangle(cornerRadius: UI.s(14))
-                    .stroke(strokeColor, lineWidth: UI.s(1.5))
-            )
+            .background(selected ? UI.selectedFill : Color.clear, in: RoundedRectangle(cornerRadius: UI.s(10)))
             .contentShape(Rectangle())
             .focusLift(selected)
         }
@@ -1072,8 +1146,8 @@ struct ChannelListOverlay: View {
 
     private func row(_ entry: LineupEntry, isRecentSection: Bool, selected: Bool) -> some View {
         let isCurrent = entry.number == model.currentNumber
-        let ink: Color = selected ? .black : UI.text
-        let quiet: Color = selected ? Color(white: 0.3) : UI.secondary
+        let ink = UI.text
+        let quiet: Color = selected ? UI.text : UI.secondary
 
         let current = (isCurrent ? player.currentProgram : nil)
             ?? player.epgStore.currentProgram(forChannelNames: entry.group.epgNames)
@@ -1088,47 +1162,36 @@ struct ChannelListOverlay: View {
                     .font(UI.font(28, .bold))
                     .foregroundStyle(quiet)
                     .frame(width: UI.s(52), alignment: .leading)
-                ChannelLogoView(channelName: entry.group.displayName, height: UI.s(30), maxWidth: UI.s(68))
+                ChannelLogoView(channelName: entry.group.displayName, height: UI.s(44), maxWidth: UI.s(96))
+                    .frame(width: UI.s(96), alignment: .leading)
+                let name = entry.group.displayName + (entry.isNew ? " · neu" : "")
                 VStack(alignment: .leading, spacing: UI.s(3)) {
-                    HStack(spacing: UI.s(8)) {
-                        Text(entry.group.displayName + (entry.isNew ? " · neu" : ""))
-                            .font(UI.font(26, .semibold))
-                            .foregroundStyle(ink)
-                            .lineLimit(1)
-                        if entry.group.hd != nil {
-                            Text("HD")
-                                .font(UI.font(15, .bold))
-                                .foregroundStyle(selected ? Color.black.opacity(0.8) : UI.accent)
-                                .padding(.horizontal, UI.s(6))
-                                .padding(.vertical, UI.s(2))
-                                .background(selected ? Color.black.opacity(0.12) : Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: UI.s(4)))
+                    Text(current?.title ?? name)
+                        .font(UI.font(26, .semibold))
+                        .foregroundStyle(ink)
+                        .lineLimit(1)
+                    Group {
+                        if let current {
+                            Text("\(name) · \(Self.formatTime(current.startDate)) – \(Self.formatTime(current.endDate))")
+                        } else {
+                            Text(entry.group.hd != nil && entry.group.sd != nil ? "HD + SD" : (entry.group.hd != nil ? "HD" : "SD"))
                         }
                     }
-                    if let current {
-                        Text("\(Self.formatTime(current.startDate)) – \(Self.formatTime(current.endDate)) · \(current.title)")
-                            .font(UI.font(20))
-                            .foregroundStyle(quiet)
-                            .lineLimit(1)
-                    } else {
-                        Text(entry.group.hd != nil && entry.group.sd != nil ? "HD + SD" : (entry.group.hd != nil ? "HD" : "SD"))
-                            .font(UI.font(20))
-                            .foregroundStyle(quiet)
-                            .lineLimit(1)
-                    }
+                    .font(UI.font(23))
+                    .foregroundStyle(quiet)
+                    .lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                if isRecentSection {
-                    Badge(text: "ZULETZT", dark: selected)
-                } else if isCurrent {
-                    Badge(text: "LÄUFT", dark: selected)
+                if isCurrent {
+                    Badge(text: "Läuft")
                 } else if isDead {
-                    Badge(text: "KEIN SIGNAL", dark: selected)
+                    Badge(text: "Kein Signal")
                 }
             }
             .padding(.horizontal, UI.s(20))
             .padding(.vertical, UI.s(9))
-            .background(selected ? UI.text : (isCurrent ? Color.white.opacity(0.08) : Color.clear),
-                        in: RoundedRectangle(cornerRadius: UI.s(14)))
+            .background(selected ? UI.selectedFill : (isCurrent ? UI.buttonFill : Color.clear),
+                        in: RoundedRectangle(cornerRadius: UI.s(10)))
             .contentShape(Rectangle())
             .focusLift(selected)
         }
@@ -1157,39 +1220,47 @@ struct DirectEntryOverlay: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.5)
+            Color.black.opacity(0.001)
                 .ignoresSafeArea()
                 #if os(macOS)
                 .onTapGesture { model.overlay = .none }
                 #endif
-            VStack(spacing: UI.s(20)) {
-                Text("Sender-Direktwahl").font(UI.font(28, .semibold)).foregroundStyle(UI.secondary)
-                Text(digits.isEmpty ? "–" : digits).font(UI.font(96, .heavy))
-                Text(previewText).font(UI.font(28)).foregroundStyle(UI.secondary).lineLimit(1)
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(UI.s(160)), spacing: UI.s(16)), count: 3),
-                          spacing: UI.s(16)) {
-                    ForEach(0..<AppModel.keypad.count, id: \.self) { index in
-                        let label = AppModel.keypad[index]
-                        Text(label)
-                            .font(UI.font(label.count > 2 ? 26 : 44, .semibold))
-                            .frame(width: UI.s(160), height: UI.s(96))
-                            .foregroundStyle(index == key ? Color.black : UI.text)
-                            .background(index == key ? UI.text : Color.white.opacity(0.1),
-                                        in: RoundedRectangle(cornerRadius: UI.s(16)))
-                            .focusLift(index == key, scale: 1.08)
-                            #if os(macOS)
-                            .contentShape(RoundedRectangle(cornerRadius: UI.s(16)))
-                            .onTapGesture { model.tapDirectKey(index) }
-                            #endif
+            VStack(spacing: UI.s(18)) {
+                // Die Zahl steht frei über dem Bild; ein Schatten hält sie auf hellem Bild lesbar.
+                Text(digits.isEmpty ? "–" : digits)
+                    .font(UI.font(140, .semibold).monospacedDigit())
+                    .shadow(color: .black.opacity(0.8), radius: UI.s(6), y: UI.s(2))
+                Text(previewText)
+                    .font(UI.font(28, .medium))
+                    .lineLimit(1)
+                    .padding(.horizontal, UI.s(20))
+                    .padding(.vertical, UI.s(6))
+                    .background { PanelBackground(cornerRadius: UI.s(40)) }
+                    .opacity(digits.isEmpty ? 0 : 1)
+                VStack(spacing: UI.s(14)) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(UI.s(150)), spacing: UI.s(14)), count: 3),
+                              spacing: UI.s(14)) {
+                        ForEach(0..<AppModel.keypad.count, id: \.self) { index in
+                            let label = AppModel.keypad[index]
+                            Text(label)
+                                .font(UI.font(label.count > 2 ? 26 : 40, .semibold))
+                                .frame(width: UI.s(150), height: UI.s(84))
+                                .background(index == key ? UI.selectedFill : UI.buttonFill, in: Capsule())
+                                .focusLift(index == key, scale: 1.08)
+                                #if os(macOS)
+                                .contentShape(Capsule())
+                                .onTapGesture { model.tapDirectKey(index) }
+                                #endif
+                        }
                     }
+                    #if os(macOS)
+                    Text("Ziffern tippen oder anklicken · Return: OK · Esc: abbrechen").font(UI.font(24)).foregroundStyle(UI.secondary)
+                    #endif
                 }
-                #if os(macOS)
-                Text("Ziffern tippen oder anklicken · Return: OK · Esc: abbrechen").font(UI.font(24)).foregroundStyle(UI.secondary)
-                #endif
+                .padding(UI.s(28))
+                .background { PanelBackground() }
             }
             .foregroundStyle(UI.text)
-            .padding(UI.s(48))
-            .background { PanelBackground(cornerRadius: UI.s(32)) }
         }
     }
 
@@ -1197,106 +1268,5 @@ struct DirectEntryOverlay: View {
         guard !digits.isEmpty else { return " " }
         guard let entry = model.directPreview(digits) else { return "Kein Sender auf diesem Platz" }
         return entry.group.displayName
-    }
-}
-
-// MARK: Senderleiste unten (Wischen nach oben)
-
-/// Senderleiste zum Stöbern während der Wiedergabe (Apple: „content footer“): Logo, laufende
-/// Sendung und Fortschritt; der laufende Sender ist markiert. Links/Rechts wählt, Klick schaltet um.
-struct ChannelFooter: View {
-    @ObservedObject var model: AppModel
-    @ObservedObject var player: PlayerController
-    let index: Int
-
-    private let cardWidth: CGFloat = UI.s(330)
-    private let spacing: CGFloat = UI.s(28)
-
-    var body: some View {
-        let entries = model.lineup?.entries ?? []
-        VStack(spacing: 0) {
-            Spacer()
-            ZStack(alignment: .bottom) {
-                // Dezente Abdunklung, damit Schrift und Karten vom Bild abgesetzt sind.
-                LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: UI.s(420))
-                    .ignoresSafeArea(edges: .bottom)
-                VStack(alignment: .leading, spacing: UI.s(16)) {
-                    Text("\(UI.leftRight): Sender wählen · \(UI.select): umschalten · \(UI.swipeHint("nach unten wischen", mac: UI.back)): schließen")
-                        .font(UI.font(23))
-                        .foregroundStyle(UI.secondary)
-                    GeometryReader { geo in
-                        let center = geo.size.width / 2 - cardWidth / 2
-                        ZStack(alignment: .topLeading) {
-                            ForEach(max(0, index - 4)..<min(entries.count, index + 5), id: \.self) { i in
-                                card(entries[i], selected: i == index)
-                                    .offset(x: center + CGFloat(i - index) * (cardWidth + spacing))
-                            }
-                        }
-                        .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
-                    }
-                    .frame(height: UI.s(210))
-                }
-            }
-        }
-        .animation(.easeOut(duration: 0.2), value: index)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
-    }
-
-    private func card(_ entry: LineupEntry, selected: Bool) -> some View {
-        let isCurrent = entry.number == model.currentNumber
-        let program = (isCurrent ? player.currentProgram : nil)
-            ?? player.epgStore.currentProgram(forChannelNames: entry.group.epgNames)
-        return VStack(alignment: .leading, spacing: UI.s(10)) {
-            HStack(spacing: UI.s(12)) {
-                ChannelLogoView(channelName: entry.group.displayName, height: UI.s(40), maxWidth: UI.s(90))
-                Text("\(entry.number)")
-                    .font(UI.font(26, .bold))
-                    .foregroundStyle(selected ? Color.black.opacity(0.6) : UI.secondary)
-                Spacer(minLength: 0)
-                if isCurrent {
-                    Text("LÄUFT")
-                        .font(UI.font(23, .heavy))
-                        .foregroundStyle(selected ? Color.white : Color.black)
-                        .padding(.horizontal, UI.s(8))
-                        .background(selected ? Color.black.opacity(0.7) : UI.accent, in: Capsule())
-                }
-            }
-            Text(entry.group.displayName)
-                .font(UI.font(26, .semibold))
-                .foregroundStyle(selected ? Color.black : UI.text)
-                .lineLimit(1)
-            Text(program?.title ?? "Keine Programmdaten")
-                .font(UI.font(23))
-                .foregroundStyle(selected ? Color.black.opacity(0.75) : UI.secondary)
-                .lineLimit(1)
-            if let program {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill((selected ? Color.black : Color.white).opacity(0.18))
-                        Capsule().fill(isCurrent ? UI.accent : (selected ? Color.black.opacity(0.6) : Color.white.opacity(0.6)))
-                            .frame(width: max(geo.size.width * program.progress(at: Date()), UI.s(6)))
-                    }
-                }
-                .frame(height: UI.s(6))
-            }
-        }
-        .padding(UI.s(20))
-        .frame(width: cardWidth, height: UI.s(190), alignment: .topLeading)
-        .background {
-            if selected {
-                RoundedRectangle(cornerRadius: UI.s(20)).fill(UI.text)
-            } else {
-                PanelBackground(cornerRadius: UI.s(20))
-            }
-        }
-        .focusLift(selected, scale: 1.08)
-        #if os(macOS)
-        .contentShape(RoundedRectangle(cornerRadius: UI.s(20)))
-        .onTapGesture {
-            model.overlay = .none
-            model.tune(to: entry.number)
-        }
-        #endif
     }
 }

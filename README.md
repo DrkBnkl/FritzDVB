@@ -86,22 +86,29 @@ Für die tvOS-Signatur genügt ein kostenloses „Personal Team“; das Team wir
 
 ## Bedienung
 
+### Einrichtungsassistent
+
+Beim ersten Start führt ein Assistent in fünf Schritten durch die Einrichtung: Willkommen, Suche der FRITZ!Box im Netzwerk (wahlweise mit eigener Adresse), Grundeinstellungen (HD-Sender bevorzugen, Timeshift), Bedienung und Abschluss. Danach lädt die App die Senderliste. Der Assistent lässt sich in den Einstellungen unter „Über & Lizenzen“ erneut starten; bestehende Installationen zeigen ihn nicht von selbst.
+
 ### Live-Bild
 
 | Siri Remote | Mac | Funktion |
 | --- | --- | --- |
-| Hoch / Runter (Ring-Klick) | ↑ / ↓, `⌘→` / `⌘←` | Nächster / vorheriger Sender |
-| Nach oben wischen | – | Senderleiste am unteren Rand |
-| Klick oder nach unten wischen | Return / `⌘I` / Info-Knopf in der Steuerleiste / Rechtsklick | Sendungsinfo: Tonspur, Untertitel, „Von Anfang an“, „In Mediathek suchen“, Einstellungen |
+| Links / Rechts (Ring-Klick) | ← / →, `⌘←` / `⌘→` | Vorheriger / nächster Sender; im Timeshift: Spulen |
+| Hoch (Ring-Klick oder Wischen) | ↑ | Senderliste |
+| Runter (Ring-Klick oder Wischen) | ↓ | Programmübersicht |
+| Klick | Return / `⌘I` / Info-Knopf in der Steuerleiste / Rechtsklick | Sendungsinfo: laufende und nächste Sendung, dazwischen runde Knöpfe in Reihen (Tonspur, Untertitel, Einstellungen; Spulen und Pause; „Von Anfang an“, „In Mediathek suchen“, Programmübersicht) |
 | Zurück | Esc / `⌃⌘S` / Klick ins Bild | Senderliste (Mausrad-Scrollen, Hover-Vorschau) |
-| – | `⌘E` / Rechtsklick | Programmübersicht |
+| – | `⌘E` / Rechtsklick | Programmübersicht (zusätzlich zu ↓) |
 | – | Doppelklick ins Bild / `⌃⌘F` | Vollbild umschalten |
 | Play/Pause | Leertaste / `⌘P` | Timeshift: anhalten / fortsetzen |
-| Links / Rechts | ← / → oder Ziehen in der Zeitleiste | Timeshift: Spulen mit wachsender Schrittweite (10 s → 30 s → 1 min → 3 min → 5 min) |
+| Links / Rechts (angehalten oder zeitversetzt) | ← / → oder Ziehen in der Zeitleiste | Timeshift: Spulen mit wachsender Schrittweite (10 s → 30 s → 1 min → 3 min → 5 min). Aus dem Live-Bild beginnt das Zurückspulen über Play/Pause oder die Spulknöpfe der Sendungsinfo |
 | – | `⌘L` / Klick auf „LIVE“ | Timeshift: zurück zum Live-Bild |
 | – | `⇧⌘←` | Sendung von Anfang an (Sender mit öffentlichem HLS-Stream) |
 | – | `⌘↑` / `⌘↓`, `⌥⌘↓` | Lautstärke der App, Ton aus |
 | – | Ziffern / Mausklick | Direktwahl |
+
+Bestehende Installationen zeigen einmalig eine Tastenhilfe; sie beschriftet die vier Richtungen an den Bildrändern. Auf dem Apple TV zeigt die Infoleiste zusätzlich runde Pfeilknöpfe an den Seitenrändern für den Senderwechsel.
 
 Auf dem Mac erscheint bei Mausbewegung über dem Bild, nach dem Umschalten und während der Pause eine Steuerleiste: Sender, laufende Sendung, Timeshift-Zeitleiste mit „LIVE“-Knopf, Info-Knopf für die Sendungsinfo, Menü für Tonspur und Untertitel, eigene Lautstärke (unabhängig von der Systemlautstärke, gespeichert) und Vollbild. Nach 3 s ohne Mausbewegung blenden sich Leiste, Fensterknöpfe und Mauszeiger aus. Alle Befehle stehen zusätzlich in den Menüs „Wiedergabe“ und „Sender“. Die Schalter der Sendungsinfo sind Symbole (Ton, Untertitel, Von Anfang an, Mediathek, Einstellungen), die Beschriftung des gewählten Schalters steht daneben; in kleinen Fenstern zeigt die Sendungsinfo eine kompakte Fassung.
 

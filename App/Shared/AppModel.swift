@@ -14,7 +14,7 @@ enum RemoteCommand: Equatable {
     case digit(Int)
     /// Seitentasten kompatibler Fernbedienungen: im Live-Bild Sender wechseln, in Listen blättern.
     case pageUp, pageDown
-    /// Wischen auf der Touch-Fläche (Apple TV): im Live-Bild Senderleiste bzw. Info öffnen.
+    /// Wischen auf der Touch-Fläche (Apple TV): im Live-Bild Senderliste bzw. Programmübersicht öffnen.
     case swipeUp, swipeDown
 }
 
@@ -22,14 +22,12 @@ enum RemoteCommand: Equatable {
 /// damit Apple TV und Mac exakt gleich reagieren.
 enum Overlay: Equatable {
     case none
-    /// Sendungsinfo; Auswahl 0 = Ton, 1 = Untertitel, 2 = Einstellungen.
+    /// Sendungsinfo; `selection` ist der fortlaufende Index in `AppModel.availableInfoPills`.
     case info(selection: Int)
     /// Senderliste; `selectedID` identifiziert die ausgewählte Zeile.
     case channelList(selectedID: String)
     /// Direktwahl; `key` = Taste im Ziffernblock (0…11).
     case directEntry(digits: String, key: Int)
-    /// Senderleiste am unteren Rand (Wischen nach oben); `index` in der Senderliste.
-    case footer(index: Int)
 }
 
 struct ManagedChannel: Identifiable, Equatable {
@@ -75,16 +73,15 @@ final class AppModel: ObservableObject {
     private var playingKey: String?
     @Published private(set) var previousKey: String?
     @Published private(set) var connectedHost: String?
-    @Published private(set) var bannerVisible = false
+    @Published private(set) var bannerVisible = false {
+        didSet { updateStatsCollection() }
+    }
     @Published var overlay: Overlay = .none {
         didSet {
-            if case .info = overlay { player.collectStats = true } else { player.collectStats = false }
+            updateStatsCollection()
             if overlay != .none {
                 bannerTask?.cancel()
                 bannerVisible = false
-            }
-            if case .footer = overlay {} else {
-                footerHideTask?.cancel()
             }
             if case .directEntry = overlay {} else {
                 directTask?.cancel()
@@ -94,6 +91,10 @@ final class AppModel: ObservableObject {
     /// Link (Top Shelf, `fritztv://`), der vor dem Laden der Senderliste ankam.
     private var pendingDeepLink: URL?
     @Published var showSettings = false
+    /// Einrichtungsassistent (`SetupWizardView`) liegt über allem.
+    @Published var showSetupWizard = false
+    /// Einstellungen oder Assistent offen: Die Tasten gehören dann der jeweiligen Ansicht.
+    var modalOpen: Bool { showSettings || showSetupWizard }
     @Published var showEPGOverview = false
     /// Umschalten aus der Programmübersicht: Bild abdecken, bis der neue Sender ein Bild zeigt
     /// (unabhängig von der Einstellung „Schwarzer Bildschirm beim Umschalten“).
@@ -244,6 +245,43 @@ final class AppModel: ObservableObject {
         settings.host.isEmpty ? (connectedHost ?? "fritz.box") : settings.host
     }
 
+    // MARK: Einrichtungsassistent
+
+    private static let setupWizardDoneKey = "setupWizardDone"
+
+    /// App-Start: bei einer frischen Installation zuerst der Assistent, sonst gleich laden.
+    func start() async {
+        let needed = SetupWizard.isNeeded(
+            completed: UserDefaults.standard.bool(forKey: Self.setupWizardDoneKey),
+            hasWatchedBefore: settings.lastChannelKey != nil)
+        if needed {
+            showSetupWizard = true
+        } else {
+            await load()
+        }
+    }
+
+    /// Aus den Einstellungen: Assistent erneut zeigen.
+    func restartSetupWizard() {
+        showSettings = false
+        Task { [weak self] in
+            // Erst nach dem Schließen der Einstellungen lässt sich die nächste Ansicht zeigen.
+            try? await Task.sleep(for: .milliseconds(600))
+            self?.showSetupWizard = true
+        }
+    }
+
+    /// Abschluss (auch beim Schließen mit der Zurück-Taste): merken und die Senderliste laden.
+    func finishSetupWizard() {
+        let defaults = UserDefaults.standard
+        guard showSetupWizard || !defaults.bool(forKey: Self.setupWizardDoneKey) else { return }
+        defaults.set(true, forKey: Self.setupWizardDoneKey)
+        // Die Bedienung hat der Assistent erklärt.
+        defaults.set(true, forKey: Self.keyHelpShownKey)
+        showSetupWizard = false
+        Task { await load() }
+    }
+
     func load() async {
         loadState = .loading
         DebugLog.log("Lade Senderliste, eigene Adresse: '\(settings.host)'")
@@ -253,6 +291,7 @@ final class AppModel: ObservableObject {
             connectedHost = result.host
             rebuildLineup()
             loadState = .ready
+            showKeyHelpIfNeeded()
             DebugLog.log("Senderliste von \(result.host): \(result.catalog.groups.count) Gruppen, \(lineup?.entries.count ?? 0) sichtbare Plätze")
             refreshInternetEPG()
             if let link = pendingDeepLink {
@@ -467,6 +506,29 @@ final class AppModel: ObservableObject {
         player.volume = isMuted ? 0 : volume
     }
 
+    /// Empfangsdaten werden nur gesammelt, solange Infoleiste oder Sendungsinfo sie anzeigen.
+    private func updateStatsCollection() {
+        var wanted = bannerVisible
+        if case .info = overlay { wanted = true }
+        if player.collectStats != wanted { player.collectStats = wanted }
+    }
+
+    // MARK: Tastenhilfe
+
+    /// Beschriftung der vier Richtungen an den Bildrändern; erscheint einmalig nach dem Start.
+    @Published var keyHelpVisible = false
+    private static let keyHelpShownKey = "keyHelpShown"
+
+    private func showKeyHelpIfNeeded() {
+        guard !UserDefaults.standard.bool(forKey: Self.keyHelpShownKey) else { return }
+        UserDefaults.standard.set(true, forKey: Self.keyHelpShownKey)
+        keyHelpVisible = true
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            withAnimation(.easeOut(duration: 0.3)) { self?.keyHelpVisible = false }
+        }
+    }
+
     // MARK: Infoleiste
 
     func showBanner() {
@@ -497,6 +559,7 @@ final class AppModel: ObservableObject {
 
     func handle(_ command: RemoteCommand) {
         if command == .back { DebugLog.log("Taste: zurück") }
+        if keyHelpVisible { keyHelpVisible = false }
         switch loadState {
         case .loading:
             return
@@ -516,8 +579,6 @@ final class AppModel: ObservableObject {
         switch overlay {
         case .none:
             handleLive(command)
-        case .footer(let index):
-            handleFooter(command, index: index)
         case .info(let selection):
             handleInfo(command, selection: selection)
         case .channelList(let selectedID):
@@ -529,8 +590,8 @@ final class AppModel: ObservableObject {
 
     private func handleLive(_ command: RemoteCommand) {
         switch command {
-        case .up: zap(+1)
-        case .down: zap(-1)
+        case .up: handleLiveDirection(.up)
+        case .down: handleLiveDirection(.down)
         case .select:
             // Im Timeshift immer die Sendungsinfo (nie neu einschalten).
             if player.isReplaying {
@@ -562,102 +623,76 @@ final class AppModel: ObservableObject {
                     showBanner()
                 }
             }
-        case .left:
-            player.jumpProgressive(forward: false)
-            showBanner()
-        case .right:
-            player.jumpProgressive(forward: true)
-            showBanner()
+        case .left: handleLiveDirection(.left)
+        case .right: handleLiveDirection(.right)
         case .digit(let digit): enterDigit(digit, into: "", key: 0)
         case .pageUp: zap(+1)
         case .pageDown: zap(-1)
-        case .swipeUp:
-            cancelPendingZap()
-            openFooter()
-        case .swipeDown:
-            cancelPendingZap()
-            bannerVisible = false
-            overlay = .info(selection: 0)
-            refreshTunerStats()
+        // Wischen wirkt wie der Klick auf den Ring oben bzw. unten.
+        case .swipeUp: handleLiveDirection(.up)
+        case .swipeDown: handleLiveDirection(.down)
         }
     }
 
-    /// Ist das Live-Bild ohne Overlay zu sehen? Dann gelten Klick oben/unten (zappen) und Wischen
-    /// (Senderleiste/Info) getrennt, siehe `RemoteInputModifier`.
+    /// Richtungstasten im Live-Bild, Belegung laut `LiveKeyMap`.
+    private func handleLiveDirection(_ direction: LiveKeyMap.Direction) {
+        let timeshifted = player.isReplaying || player.pausedSince != nil
+        switch LiveKeyMap.action(for: direction, timeshifted: timeshifted) {
+        case .channelList:
+            openChannelList()
+        case .programGuide:
+            openEPGOverview()
+        case .channelStep(let step):
+            zap(step)
+        case .seek(let forward):
+            player.jumpProgressive(forward: forward)
+            showBanner()
+        }
+    }
+
+    /// Ist das Live-Bild ohne Overlay zu sehen? Dann öffnen Klick oben/unten und Wischen die Senderliste
+    /// bzw. Programmübersicht, siehe `RemoteInputModifier`.
     var isPlainLiveView: Bool {
         guard case .ready = loadState else { return false }
-        return overlay == .none && !showEPGOverview && !showSettings
+        return overlay == .none && !showEPGOverview && !modalOpen
             && searchResultDialog == nil && activeHLSReplay == nil && activeMediathekURL == nil
-    }
-
-    // MARK: Senderleiste unten (Apple: „content footer“)
-
-    private var footerHideTask: Task<Void, Never>?
-
-    private func openFooter() {
-        guard let entries = lineup?.entries, !entries.isEmpty else { return }
-        bannerVisible = false
-        let index = entries.firstIndex { $0.number == currentNumber } ?? 0
-        overlay = .footer(index: index)
-        scheduleFooterHide()
-    }
-
-    /// Ohne Bedienung blendet sich die Leiste nach 8 Sekunden aus.
-    private func scheduleFooterHide() {
-        footerHideTask?.cancel()
-        footerHideTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(8))
-            guard let self, !Task.isCancelled, case .footer = self.overlay else { return }
-            withAnimation(.easeInOut(duration: 0.3)) { self.overlay = .none }
-        }
-    }
-
-    private func handleFooter(_ command: RemoteCommand, index: Int) {
-        guard let entries = lineup?.entries, !entries.isEmpty else { overlay = .none; return }
-        scheduleFooterHide()
-        switch command {
-        case .left: overlay = .footer(index: max(index - 1, 0))
-        case .right: overlay = .footer(index: min(index + 1, entries.count - 1))
-        case .pageUp: overlay = .footer(index: max(index - 5, 0))
-        case .pageDown: overlay = .footer(index: min(index + 5, entries.count - 1))
-        case .select:
-            let entry = entries[min(index, entries.count - 1)]
-            footerHideTask?.cancel()
-            overlay = .none
-            tune(to: entry.number)
-        case .back, .down, .swipeDown:
-            footerHideTask?.cancel()
-            overlay = .none
-        case .playPause: player.togglePause()
-        case .up, .swipeUp: break
-        case .digit(let digit):
-            footerHideTask?.cancel()
-            enterDigit(digit, into: "", key: 0)
-        }
     }
 
     enum InfoPill: Equatable {
         case audio
         case subtitle
+        case settings
+        case rewind
+        case playPause
+        case forward
         case restartHLS(URL, Date?)
         case searchMediathek(String)
-        case settings
+        case epgOverview
     }
 
-    var availableInfoPills: [InfoPill] {
-        var list: [InfoPill] = [.audio, .subtitle]
+    /// Knöpfe der Sendungsinfo in Reihen: Ton, Untertitel, Einstellungen; Spulen und Pause
+    /// (nur mit Timeshift); „Von Anfang an“, Mediathek, Programmübersicht.
+    var infoPillRows: [[InfoPill]] {
+        var rows: [[InfoPill]] = [[.audio, .subtitle, .settings]]
+        if player.canTimeshift || player.isReplaying {
+            rows.append([.rewind, .playPause, .forward])
+        }
+        var extras: [InfoPill] = []
         if let entry = currentEntry, let hls = PublicHLSChannels.hlsURL(for: entry.group.key) {
             let start = player.currentProgram?.startDate
                 ?? player.epgStore.currentProgram(forChannelNames: entry.group.epgNames)?.startDate
-            list.append(.restartHLS(hls, start))
+            extras.append(.restartHLS(hls, start))
         }
         let title = player.currentProgram?.title ?? player.nowPlaying
         if let title, !title.isEmpty {
-            list.append(.searchMediathek(title))
+            extras.append(.searchMediathek(title))
         }
-        list.append(.settings)
-        return list
+        extras.append(.epgOverview)
+        rows.append(extras)
+        return rows
     }
+
+    var availableInfoPills: [InfoPill] { infoPillRows.flatMap { $0 } }
 
     func openInfoPanel() {
         cancelPendingZap()
@@ -685,18 +720,30 @@ final class AppModel: ObservableObject {
         case .settings:
             overlay = .none
             showSettings = true
+        case .rewind:
+            player.jumpProgressive(forward: false)
+        case .forward:
+            player.jumpProgressive(forward: true)
+        case .playPause:
+            player.togglePause()
+        case .epgOverview:
+            openEPGOverview()
         }
     }
 
     private func handleInfo(_ command: RemoteCommand, selection: Int) {
-        let pills = availableInfoPills
-        let maxIndex = max(pills.count - 1, 0)
+        let grid = GridNavigation(rowLengths: infoPillRows.map(\.count))
         switch command {
-        case .left: overlay = .info(selection: max(selection - 1, 0))
-        case .right: overlay = .info(selection: min(selection + 1, maxIndex))
+        case .left: overlay = .info(selection: grid.index(from: selection, step: -1))
+        case .right: overlay = .info(selection: grid.index(from: selection, step: 1))
         case .select:
             executeInfoPill(at: selection)
-        case .back, .up, .down, .swipeUp: overlay = .none
+        // Hoch/Runter wechselt die Knopfreihe; über die erste bzw. letzte Reihe hinaus schließt.
+        case .up:
+            overlay = grid.index(from: selection, rowDelta: -1).map { .info(selection: $0) } ?? .none
+        case .down:
+            overlay = grid.index(from: selection, rowDelta: 1).map { .info(selection: $0) } ?? .none
+        case .back, .swipeUp: overlay = .none
         case .playPause: player.togglePause()
         case .digit, .pageUp, .pageDown, .swipeDown: break
         }
