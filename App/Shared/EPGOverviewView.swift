@@ -1047,7 +1047,7 @@ private struct EPGDetailPanel: View {
             }
             .padding(UI.s(56))
             .frame(maxWidth: UI.s(1300), alignment: .leading)
-            .background { PanelBackground(cornerRadius: UI.s(32)) }
+            .background { PanelBackground() }
         }
     }
 }

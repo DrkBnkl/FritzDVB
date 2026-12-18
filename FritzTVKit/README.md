@@ -18,6 +18,9 @@ Swift-Paket ohne UI-Abhängigkeiten mit der plattformunabhängigen Logik von Fri
 | `XMLTV` | XMLTV-Parser mit Zeitfensterfilter |
 | `TimeshiftBufferManager` | Segmentierte TS-Pufferdateien (max. 4 GB je Segment) |
 | `ProgressiveJump` | Spulschritte bei wiederholtem Tastendruck |
+| `GridNavigation` | Navigation in einem Raster mit unterschiedlich langen Zeilen (Knopfreihen der Sendungsinfo) |
+| `SetupWizard` | Schrittfolge des Einrichtungsassistenten und Bedingung für den selbsttätigen Start |
+| `LiveKeyMap` | Belegung der Richtungstasten im Live-Bild (Senderliste, Programmübersicht, Senderwechsel bzw. Spulen im Timeshift) |
 | `PublicHLSChannels` | HLS-Livestreams öffentlich-rechtlicher Sender für „Von Anfang an“ |
 | `MediathekSearchClient` | Client für die MediathekViewWeb-API |
 | `SubtitleParser` | TTML/EBU-TT-D und WebVTT |

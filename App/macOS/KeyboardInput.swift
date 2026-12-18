@@ -23,7 +23,7 @@ struct RemoteInputModifier: ViewModifier {
                     self.keyMonitor = nil
                 }
             }
-            .onChange(of: model.showSettings) { _, showing in
+            .onChange(of: model.modalOpen) { _, showing in
                 if !showing { focused = true }
             }
             .onChange(of: model.showEPGOverview) { _, _ in
@@ -120,7 +120,7 @@ struct RemoteInputModifier: ViewModifier {
 
             // Wenn ein Sheet aktiv ist (Einstellungen), dem Sheet die Tasten überlassen.
             // Die Programmübersicht steuert dagegen `model.handle` (wie die Senderliste).
-            if model.showSettings {
+            if model.modalOpen {
                 return event
             }
 

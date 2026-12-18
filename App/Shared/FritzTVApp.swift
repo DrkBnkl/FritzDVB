@@ -115,4 +115,26 @@ enum UI {
     /// Abdunklung unter durchscheinenden Tafeln über dem Video (Lesbarkeit bei hellem Bild).
     static let panelDim = Color.black.opacity(0.20)
     static let accent = Color(red: 0.50, green: 0.78, blue: 1.0)
+
+    // Tafelstil: flache, schwebende Tafeln ohne Unschärfe und Rand.
+    /// Grund aller Tafeln über dem Bild: Schwarz mit 73 % Deckkraft.
+    static let panelFill = Color.black.opacity(0.73)
+    /// Auswahl (Knopf, Zeile, Karte): Weiß mit 40 % Deckkraft über dem Tafelgrund.
+    static let selectedFill = Color.white.opacity(0.40)
+    /// Nicht gewählte Knöpfe auf einer Tafel.
+    static let buttonFill = Color.white.opacity(0.10)
+    /// Fortschrittsbalken und dessen Spur.
+    static let progress = Color(white: 0.74)
+    static let track = Color(red: 0.29, green: 0.32, blue: 0.46)
+    static var panelRadius: CGFloat { max(s(20), 8) }
+    /// Abstand schwebender Tafeln zum Bildrand, wenn die Ansicht den sicheren Bereich ignoriert.
+    /// Apple TV: sicherer Bereich (80 pt seitlich, 60 pt oben und unten), damit Fernseher mit
+    /// Überscan nichts abschneiden.
+    #if os(tvOS)
+    static let edgeH: CGFloat = 80
+    static let edgeV: CGFloat = 60
+    #else
+    static let edgeH: CGFloat = 16
+    static let edgeV: CGFloat = 16
+    #endif
 }

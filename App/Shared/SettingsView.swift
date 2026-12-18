@@ -170,6 +170,9 @@ struct SettingsView: View {
                     LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
                     LabeledContent("Videowiedergabe", value: "VLCKit / libVLC (LGPLv2.1, teils GPLv2+)")
                     LabeledContent("Mediathek-Suche", value: "MediathekViewWeb")
+                    Button("Einrichtungsassistent erneut starten") {
+                        model.restartSetupWizard()
+                    }
                 } header: {
                     Text("Über & Lizenzen")
                 } footer: {
