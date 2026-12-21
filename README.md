@@ -76,9 +76,12 @@ Voraussetzungen: Xcode, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (wird 
 | `scripts/deploy-macos.sh` | Release-Build (Universal), Installation nach `/Applications/FritzTV.app` |
 | `scripts/deploy-fritzradio.sh` | Release-Build, Installation nach `/Applications/FritzRadio.app` |
 | `scripts/deploy-tvos.sh` | Release-Build, Installation per `xcrun devicectl` auf ein gekoppeltes Apple TV; App-Daten und Einstellungen bleiben erhalten |
+| `scripts/renew-tvos.sh` | Erneuert die tvOS-Signatur rechtzeitig (siehe unten) |
 | `scripts/make-release.sh` | Universal-ZIPs bauen und prüfen; mit `--publish <notes.md>` zusätzlich taggen und GitHub-Release anlegen |
 
 Für die tvOS-Signatur genügt ein kostenloses „Personal Team“; das Team wird aus der Umgebung oder der in Xcode angemeldeten Apple-ID ermittelt.
+
+Mit kostenloser Apple-ID gilt die Signatur 7 Tage. `./scripts/renew-tvos.sh --install-agent` richtet einen Hintergrunddienst (`~/Library/LaunchAgents/de.home.fritztv.renew.plist`) ein, der alle 6 Stunden und nach dem Anmelden die Restlaufzeit prüft. Bei weniger als 3 Tagen entfernt er die alten Profile der App, baut den Stand des Arbeitsverzeichnisses mit `deploy-tvos.sh` neu und installiert ihn. Ist das Apple TV nicht erreichbar oder schlägt der Build fehl, folgt der nächste Versuch beim nächsten Lauf; bei weniger als 24 Stunden Restlaufzeit erscheint zusätzlich eine Mitteilung auf dem Mac. Weitere Aufrufe: `--status` (Restlaufzeit), `--force` (sofort erneuern), `--uninstall-agent`. Protokolle liegen in `~/Library/Logs/FritzTV/`. Voraussetzung: Der Mac läuft, das Apple TV ist im selben Netz und in Xcode bleibt die Apple-ID angemeldet.
 
 ### Zugriff außerhalb des Heimnetzes
 
@@ -98,12 +101,12 @@ Beim ersten Start führt ein Assistent in fünf Schritten durch die Einrichtung:
 | Hoch (Ring-Klick oder Wischen) | ↑ | Senderliste |
 | Runter (Ring-Klick oder Wischen) | ↓ | Programmübersicht |
 | Klick | Return / `⌘I` / Info-Knopf in der Steuerleiste / Rechtsklick | Sendungsinfo: laufende und nächste Sendung, dazwischen runde Knöpfe in Reihen (Tonspur, Untertitel, Einstellungen; Spulen und Pause; „Von Anfang an“, „In Mediathek suchen“, Programmübersicht) |
-| Zurück | Esc / `⌃⌘S` / Klick ins Bild | Senderliste (Mausrad-Scrollen, Hover-Vorschau) |
+| Zurück | Esc / `⌃⌘S` / Klick ins Bild | Senderliste (Mausrad-Scrollen, Hover-Vorschau); angehalten oder zeitversetzt führen Zurück und Esc zuerst zum Live-Bild |
 | – | `⌘E` / Rechtsklick | Programmübersicht (zusätzlich zu ↓) |
 | – | Doppelklick ins Bild / `⌃⌘F` | Vollbild umschalten |
-| Play/Pause | Leertaste / `⌘P` | Timeshift: anhalten / fortsetzen |
+| Play/Pause | Leertaste / `⌘P` | Timeshift: anhalten / fortsetzen. Die Pause greift sofort, auch kurz nach dem Umschalten (Standbild, bis der Puffer bereit ist) |
 | Links / Rechts (angehalten oder zeitversetzt) | ← / → oder Ziehen in der Zeitleiste | Timeshift: Spulen mit wachsender Schrittweite (10 s → 30 s → 1 min → 3 min → 5 min). Aus dem Live-Bild beginnt das Zurückspulen über Play/Pause oder die Spulknöpfe der Sendungsinfo |
-| – | `⌘L` / Klick auf „LIVE“ | Timeshift: zurück zum Live-Bild |
+| Zurück (angehalten oder zeitversetzt) | Esc / `⌘L` / Klick auf „LIVE“ | Timeshift: zurück zum Live-Bild |
 | – | `⇧⌘←` | Sendung von Anfang an (Sender mit öffentlichem HLS-Stream) |
 | – | `⌘↑` / `⌘↓`, `⌥⌘↓` | Lautstärke der App, Ton aus |
 | – | Ziffern / Mausklick | Direktwahl |
