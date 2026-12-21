@@ -44,10 +44,10 @@ Einschränkungen:
 | Programmübersicht (EPG-Zeitstrahl) | Senderliste mit Programmdetails |
 | :---: | :---: |
 | ![Programmübersicht](docs/screenshots/epg-zeitstrahl.png) | ![Senderliste mit Programmdetails](docs/screenshots/senderliste.png) |
-| **Sendungsinfo, „Von Anfang an“, Timeshift** | **Mediathek-Suche** |
-| ![Sendungsinfo und Timeshift](docs/screenshots/sendungsinfo-timeshift.png) | ![Mediathek-Suche](docs/screenshots/mediathek-suche.png) |
+| **Sendungsinfo mit Knopfreihen, Timeshift-Leiste** | **Mediathek-Suche** |
+| ![Sendungsinfo und Timeshift-Leiste](docs/screenshots/sendungsinfo-timeshift.png) | ![Mediathek-Suche](docs/screenshots/mediathek-suche.png) |
 
-Die Screenshots zeigen die Apple-TV-Oberfläche; sie werden mit `scripts/make-screenshots.swift` aus Beispieldaten erzeugt (kein Fernsehbild).
+Die Bilder zeigen die Apple-TV-Oberfläche. `scripts/make-screenshots.swift` erzeugt sie aus Beispieldaten: Das Fernsehbild ist ein Farbverlauf, Senderlogos sind durch Schriftfelder ersetzt.
 
 ## Installation
 
