@@ -1,6 +1,9 @@
 #!/usr/bin/env swift
-// Erzeugt urheberrechtlich unbedenkliche Beispiel-Screenshots (1600×900, 16:9)
-// für die GitHub-README in `docs/screenshots/` direkt mit SwiftUI & ImageRenderer.
+// Erzeugt die Beispielbilder der README (1600 × 900, Apple-TV-Oberfläche) aus Beispieldaten:
+// Farbverlauf statt Fernsehbild, Schriftfelder statt Senderlogos. Die Ansichten sind den
+// App-Views nachgebaut (`Overlays.swift`, `EPGOverviewView.swift`, `MediathekSearchResultsView.swift`)
+// und werden bei Änderungen an der Oberfläche angepasst.
+// Ausgabe nach `docs/screenshots/` mit SwiftUI und ImageRenderer.
 // Aufruf aus dem Projektordner:  swift scripts/make-screenshots.swift
 
 import AppKit
@@ -11,14 +14,12 @@ let height: CGFloat = 900
 
 let uiText = Color(red: 0.95, green: 0.96, blue: 0.97)
 let uiSecondary = Color(red: 0.66, green: 0.69, blue: 0.74)
-let uiPanel = Color(red: 0.04, green: 0.08, blue: 0.15).opacity(0.92)
 let uiAccent = Color(red: 0.50, green: 0.78, blue: 1.0)
 let epgTile = Color(red: 0.08, green: 0.12, blue: 0.19).opacity(0.92)
 let epgTilePast = Color(red: 0.05, green: 0.08, blue: 0.14).opacity(0.75)
 let epgTileSelected = Color(red: 0.16, green: 0.28, blue: 0.46)
 let nowRed = Color(red: 1.0, green: 0.38, blue: 0.35)
 let liveGreen = Color(red: 0.30, green: 0.85, blue: 0.45)
-let timeshiftOrange = Color(red: 1.0, green: 0.65, blue: 0.18)
 
 /// Weichgezeichneter, urheberrechtsfreier Landschafts-Hintergrund (Alpen-Abendstimmung) als TV-Bild.
 struct ScenicTVBackground: View {
@@ -370,196 +371,258 @@ struct EPGScreenshotView: View {
     }
 }
 
-// MARK: - Maße wie in der App (tvOS, 1920 × 1080), auf 1600 × 900 umgerechnet
+// MARK: - Maße und Farben wie in der App (tvOS, 1920 × 1080), auf 1600 × 900 umgerechnet
 let tvScale: CGFloat = width / 1920
 func s(_ value: CGFloat) -> CGFloat { value * tvScale }
-func tvFont(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size * tvScale, weight: weight) }
-/// Sicherer Bereich des Apple TV (Ränder, die ein Fernseher nicht abschneidet).
-let safeHorizontal: CGFloat = s(80)
-let safeVertical: CGFloat = s(60)
+/// Wie `UI.font`: auf dem Apple TV nie kleiner als 23 pt.
+func tvFont(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+    .system(size: max(size, 23) * tvScale, weight: weight)
+}
+/// Sicherer Bereich des Apple TV (`UI.edgeH`, `UI.edgeV`).
+let edgeH: CGFloat = s(80)
+let edgeV: CGFloat = s(60)
+
+// Tafelstil (`UI.panelFill`, `UI.selectedFill`, `UI.buttonFill`, `UI.progress`, `UI.track`).
+let panelFill = Color.black.opacity(0.73)
+let selectedFill = Color.white.opacity(0.40)
+let buttonFill = Color.white.opacity(0.10)
+let progressFill = Color(white: 0.74)
+let trackFill = Color(red: 0.29, green: 0.32, blue: 0.46)
+let panelRadius: CGFloat = s(20)
+
+/// Tafelgrund wie `PanelBackground`: flaches Schwarz, ohne Rand und Schatten.
+struct PanelBackground: View {
+    var cornerRadius: CGFloat = panelRadius
+    var selected = false
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius)
+            .fill(panelFill)
+            .overlay {
+                if selected { RoundedRectangle(cornerRadius: cornerRadius).fill(selectedFill) }
+            }
+    }
+}
 
 /// Plakette wie `Badge` in der App (Umriss).
 struct OutlineBadge: View {
     let text: String
-    var dark = false
     var body: some View {
         Text(text)
             .font(tvFont(22, .bold))
-            .foregroundStyle(dark ? Color.black : uiText)
+            .foregroundStyle(uiText)
             .padding(.horizontal, s(14))
             .padding(.vertical, s(4))
-            .overlay(RoundedRectangle(cornerRadius: s(8)).stroke(dark ? Color.black : uiText, lineWidth: s(2)))
+            .overlay(RoundedRectangle(cornerRadius: s(8)).stroke(uiText, lineWidth: s(2)))
     }
 }
 
-/// Tafel wie `PanelBackground` (durchscheinend, heller Rand).
-struct TVPanel<Content: View>: View {
-    @ViewBuilder let content: Content
+/// Fortschrittsbalken wie `ProgressLine`.
+struct ProgressLine: View {
+    let value: CGFloat
+    var height: CGFloat = s(8)
     var body: some View {
-        content
-            .padding(.horizontal, s(48))
-            .padding(.vertical, s(36))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(uiPanel, in: RoundedRectangle(cornerRadius: s(32), style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: s(32), style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(trackFill)
+                Capsule().fill(progressFill).frame(width: max(geo.size.width * value, height))
+            }
+        }
+        .frame(height: height)
     }
 }
 
-// MARK: - 2. Senderliste mit Programmdetails (Zurück-Taste)
+/// Runder Symbolknopf wie `RoundButton`.
+struct RoundButton: View {
+    let icon: String
+    let selected: Bool
+    var size: CGFloat = s(84)
+    var body: some View {
+        Image(systemName: icon)
+            .font(.system(size: size * 0.40, weight: .semibold))
+            .foregroundStyle(uiText)
+            .frame(width: size, height: size)
+            .background(selected ? selectedFill : buttonFill, in: Circle())
+            .scaleEffect(selected ? 1.1 : 1)
+    }
+}
+
+/// Senderlogo als neutrales Schriftfeld (keine Originallogos in den Beispielbildern).
+struct LogoPlate: View {
+    let short: String
+    let height: CGFloat
+    let width: CGFloat
+    var body: some View {
+        Text(short)
+            .font(.system(size: height * (short.count <= 3 ? 0.46 : 0.38), weight: .heavy, design: .rounded))
+            .foregroundStyle(uiText)
+            .frame(width: width, height: height)
+            .background(Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: height * 0.2, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: height * 0.2, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+            )
+    }
+}
+
+// MARK: - 2. Senderliste mit Programmdetails (Hoch im Live-Bild)
 struct ChannelListScreenshotView: View {
     struct Entry {
         let num: Int
         let name: String
         let short: String
-        let hd: Bool
         let time: String
         let prog: String
     }
 
-    let recent = Entry(num: 2, name: "ZDF", short: "ZDF", hd: true, time: "20:15 – 21:45", prog: "Terra X: Wunder der Erde")
     let entries: [Entry] = [
-        Entry(num: 1, name: "Das Erste", short: "ARD", hd: true, time: "20:15 – 21:45", prog: "Das Gipfeltreffen – Naturdoku"),
-        Entry(num: 2, name: "ZDF", short: "ZDF", hd: true, time: "20:15 – 21:45", prog: "Terra X: Wunder der Erde"),
-        Entry(num: 3, name: "3sat", short: "3sat", hd: true, time: "20:15 – 21:15", prog: "Kulturzeit Spezial: Architektur"),
-        Entry(num: 4, name: "ARTE", short: "ARTE", hd: true, time: "20:15 – 21:50", prog: "Geheimnisse der Tiefsee (1/2)"),
-        Entry(num: 5, name: "NDR FS HH", short: "NDR", hd: true, time: "20:15 – 21:45", prog: "die nordstory: Küstenwache"),
-        Entry(num: 6, name: "WDR Köln", short: "WDR", hd: true, time: "20:15 – 21:45", prog: "Abenteuer Erde: Unsere Wälder"),
-        Entry(num: 7, name: "BR Fernsehen", short: "BR", hd: true, time: "20:15 – 21:45", prog: "Quer – durch die Woche"),
-        Entry(num: 8, name: "phoenix", short: "PHX", hd: true, time: "20:15 – 21:45", prog: "phoenix runde: Energiewende"),
-        Entry(num: 9, name: "tagesschau24", short: "TS24", hd: true, time: "20:15 – 21:30", prog: "Wirtschaft & Wissen")
+        Entry(num: 1, name: "Das Erste", short: "ARD", time: "20:15 – 21:45", prog: "Das Gipfeltreffen – Naturdoku"),
+        Entry(num: 2, name: "ZDF", short: "ZDF", time: "20:15 – 21:45", prog: "Terra X: Wunder der Erde"),
+        Entry(num: 3, name: "3sat", short: "3sat", time: "20:15 – 21:15", prog: "Kulturzeit Spezial: Architektur"),
+        Entry(num: 4, name: "ARTE", short: "ARTE", time: "20:15 – 21:50", prog: "Geheimnisse der Tiefsee (1/2)"),
+        Entry(num: 5, name: "NDR FS HH", short: "NDR", time: "20:15 – 21:45", prog: "die nordstory: Küstenwache"),
+        Entry(num: 6, name: "WDR Köln", short: "WDR", time: "20:15 – 21:45", prog: "Abenteuer Erde: Unsere Wälder"),
+        Entry(num: 7, name: "BR Fernsehen", short: "BR", time: "20:15 – 21:45", prog: "Quer – durch die Woche"),
+        Entry(num: 8, name: "phoenix", short: "PHX", time: "20:15 – 21:45", prog: "phoenix runde: Energiewende"),
+        Entry(num: 9, name: "tagesschau24", short: "TS24", time: "20:15 – 21:30", prog: "Wirtschaft & Wissen")
     ]
+    /// Zuletzt gesehen (höchstens zwei, wie in der App).
+    let recentNumbers = [4, 8]
     let selectedNumber = 1
     let runningNumber = 2
 
     var body: some View {
-        ZStack(alignment: .leading) {
+        ZStack {
             ScenicTVBackground(darken: 0.10)
-            HStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: s(14)) {
-                    VStack(alignment: .leading, spacing: s(6)) {
-                        specialRow
-                            .frame(height: s(58))
-                        sectionHeader("ZULETZT GESEHEN", top: s(8))
-                        row(recent, recentSection: true)
-                        sectionHeader("ALLE SENDER", top: s(10))
+            VStack(alignment: .leading, spacing: s(12)) {
+                HStack(spacing: s(10)) {
+                    chip("Übersicht", active: false)
+                    chip("Zuletzt gesehen", active: false)
+                    chip("Alle Sender", active: true)
+                    chip("Einstellungen", active: false)
+                }
+                HStack(alignment: .top, spacing: s(24)) {
+                    Color.clear.overlay(alignment: .top) {
+                      VStack(alignment: .leading, spacing: s(6)) {
+                        specialRow.frame(height: s(58))
+                        sectionHeader("Zuletzt gesehen", icon: "clock.arrow.circlepath")
+                        ForEach(entries.filter { recentNumbers.contains($0.num) }, id: \.num) { entry in
+                            row(entry, recentSection: true)
+                        }
+                        sectionHeader("Alle Sender", icon: "list.bullet")
                         ForEach(entries, id: \.num) { entry in
                             row(entry, recentSection: false)
                         }
+                      }
+                      .padding(.horizontal, s(20))
+                      .padding(.vertical, s(8))
+                      .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.horizontal, s(20))
-                    .padding(.vertical, s(8))
-                    .frame(maxHeight: .infinity, alignment: .top)
+                    .frame(width: s(760))
+                    .frame(maxHeight: .infinity)
                     .clipped()
+                    .background { PanelBackground() }
 
-                    Text("Klick: umschalten · Zurück: schließen")
-                        .font(tvFont(22))
-                        .foregroundStyle(uiSecondary)
-                        .padding(.horizontal, s(20))
+                    VStack(alignment: .leading, spacing: s(12)) {
+                        detailPane
+                            .padding(s(32))
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .background { PanelBackground() }
+                        Spacer(minLength: 0)
+                        chip("Klick: umschalten · Zurück: schließen", active: false)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
-                .padding(.vertical, s(44))
-                .padding(.horizontal, s(20))
-                .frame(width: s(760))
-                .frame(maxHeight: .infinity)
-                .background(Color(red: 0.055, green: 0.063, blue: 0.086).opacity(0.97))
-                .overlay(alignment: .trailing) { Rectangle().fill(Color.white.opacity(0.10)).frame(width: 1) }
-
-                ZStack(alignment: .topLeading) {
-                    Color.black.opacity(0.7)
-                    detailPane.padding(s(48))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .padding(.horizontal, edgeH)
+            .padding(.vertical, edgeV)
         }
         .frame(width: width, height: height)
         .clipped()
+    }
+
+    private func chip(_ text: String, active: Bool) -> some View {
+        Text(text)
+            .font(tvFont(23, .medium))
+            .foregroundStyle(uiText)
+            .lineLimit(1)
+            .padding(.horizontal, s(20))
+            .padding(.vertical, s(6))
+            .background { PanelBackground(cornerRadius: s(40), selected: active) }
     }
 
     private var specialRow: some View {
         HStack(spacing: s(16)) {
             Image(systemName: "calendar.day.timeline.left")
                 .font(tvFont(26, .semibold))
-                .foregroundStyle(uiAccent)
             Text("Programmübersicht")
                 .font(tvFont(28, .semibold))
-                .foregroundStyle(uiText)
             Spacer()
             Image(systemName: "chevron.right")
                 .font(tvFont(20, .semibold))
-                .foregroundStyle(uiSecondary.opacity(0.6))
+                .foregroundStyle(uiSecondary)
         }
+        .foregroundStyle(uiText)
         .padding(.horizontal, s(20))
         .padding(.vertical, s(11))
-        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: s(14)))
-        .overlay(RoundedRectangle(cornerRadius: s(14)).stroke(Color.white.opacity(0.2), lineWidth: s(1.5)))
     }
 
-    private func sectionHeader(_ text: String, top: CGFloat) -> some View {
-        Text(text)
-            .font(tvFont(18, .bold))
-            .foregroundStyle(uiSecondary.opacity(0.85))
-            .padding(.top, top)
-            .padding(.bottom, s(2))
-            .padding(.horizontal, s(20))
+    private func sectionHeader(_ title: String, icon: String) -> some View {
+        HStack(spacing: s(12)) {
+            Image(systemName: icon)
+            Text(title.uppercased())
+                .tracking(s(2))
+            Rectangle()
+                .fill(Color.white.opacity(0.25))
+                .frame(height: max(s(2), 1))
+        }
+        .font(tvFont(22, .semibold))
+        .foregroundStyle(uiText.opacity(0.65))
+        .padding(.horizontal, s(8))
+        .frame(height: s(52), alignment: .bottom)
     }
 
     private func row(_ entry: Entry, recentSection: Bool) -> some View {
         let selected = !recentSection && entry.num == selectedNumber
         let isCurrent = entry.num == runningNumber
-        let ink: Color = selected ? .black : uiText
-        let quiet: Color = selected ? Color(white: 0.3) : uiSecondary
+        let quiet: Color = selected ? uiText : uiSecondary
         return HStack(spacing: s(16)) {
             Text("\(entry.num)")
                 .font(tvFont(28, .bold))
                 .foregroundStyle(quiet)
                 .frame(width: s(52), alignment: .leading)
-            ChannelEmblem(short: entry.short, width: s(68), height: s(34))
-                .background(selected ? Color(red: 0.12, green: 0.15, blue: 0.20) : .clear,
-                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            LogoPlate(short: entry.short, height: s(44), width: s(88))
+                .frame(width: s(96), alignment: .leading)
             VStack(alignment: .leading, spacing: s(3)) {
-                HStack(spacing: s(8)) {
-                    Text(entry.name)
-                        .font(tvFont(26, .semibold))
-                        .foregroundStyle(ink)
-                        .lineLimit(1)
-                    if entry.hd {
-                        Text("HD")
-                            .font(tvFont(15, .bold))
-                            .foregroundStyle(selected ? Color.black.opacity(0.8) : uiAccent)
-                            .padding(.horizontal, s(6))
-                            .padding(.vertical, s(2))
-                            .background(selected ? Color.black.opacity(0.12) : Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: s(4)))
-                    }
-                }
-                Text("\(entry.time) · \(entry.prog)")
-                    .font(tvFont(20))
+                Text(entry.prog)
+                    .font(tvFont(26, .semibold))
+                    .foregroundStyle(uiText)
+                    .lineLimit(1)
+                Text("\(entry.name) · \(entry.time)")
+                    .font(tvFont(23))
                     .foregroundStyle(quiet)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            if recentSection {
-                OutlineBadge(text: "ZULETZT", dark: selected)
-            } else if isCurrent {
-                OutlineBadge(text: "LÄUFT", dark: selected)
-            }
+            if isCurrent { OutlineBadge(text: "Läuft") }
         }
         .padding(.horizontal, s(20))
         .padding(.vertical, s(9))
         .frame(height: s(74))
-        .background(selected ? uiText : (isCurrent ? Color.white.opacity(0.08) : Color.clear),
-                    in: RoundedRectangle(cornerRadius: s(14)))
+        .background(selected ? selectedFill : (isCurrent ? buttonFill : Color.clear),
+                    in: RoundedRectangle(cornerRadius: s(10)))
         .scaleEffect(selected ? 1.03 : 1)
-        .shadow(color: .black.opacity(selected ? 0.45 : 0), radius: 12, y: 6)
+        .zIndex(selected ? 1 : 0)
     }
 
     private var detailPane: some View {
         VStack(alignment: .leading, spacing: s(24)) {
             HStack(spacing: s(18)) {
-                ChannelEmblem(short: "ARD", width: s(120), height: s(56))
+                LogoPlate(short: "ARD", height: s(48), width: s(104))
                 VStack(alignment: .leading, spacing: s(4)) {
                     Text("1 · Das Erste")
                         .font(tvFont(36, .heavy))
                         .foregroundStyle(uiText)
-                    HStack(spacing: s(10)) { OutlineBadge(text: "HD") }
+                    OutlineBadge(text: "HD")
                 }
                 Spacer()
             }
@@ -567,19 +630,13 @@ struct ChannelListScreenshotView: View {
 
             VStack(alignment: .leading, spacing: s(12)) {
                 HStack {
-                    Text("JETZT").font(tvFont(22, .bold)).foregroundStyle(uiAccent)
+                    Text("Jetzt").font(tvFont(23, .bold)).foregroundStyle(uiText)
                     Text("· 20:15 – 21:45").font(tvFont(22, .medium)).foregroundStyle(uiSecondary)
                 }
                 Text("Das Gipfeltreffen – Naturdoku")
                     .font(tvFont(34, .bold))
                     .foregroundStyle(uiText)
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.15))
-                        Capsule().fill(uiAccent).frame(width: geo.size.width * 0.31)
-                    }
-                }
-                .frame(height: s(6))
+                ProgressLine(value: 0.30, height: s(6))
                 Text("Naturdokumentation, Deutschland 2026")
                     .font(tvFont(22, .semibold))
                     .foregroundStyle(uiText.opacity(0.9))
@@ -588,256 +645,272 @@ struct ChannelListScreenshotView: View {
                     .foregroundStyle(uiSecondary)
                     .lineLimit(4)
             }
-            .padding(s(24))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: s(20)))
 
             VStack(alignment: .leading, spacing: s(8)) {
-                Text("DANACH · Ab 21:45").font(tvFont(20, .bold)).foregroundStyle(uiSecondary)
+                Text("Danach · 21:45").font(tvFont(23, .bold)).foregroundStyle(uiSecondary)
                 Text("Tagesthemen").font(tvFont(26, .bold)).foregroundStyle(uiText)
                 Text("Nachrichten und Berichte aus dem In- und Ausland")
                     .font(tvFont(20))
                     .foregroundStyle(uiSecondary)
             }
-            .padding(s(20))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: s(16)))
-
-            Spacer(minLength: 0)
         }
     }
 }
 
-// MARK: - 3. Sendungsinfo (InfoPanel) + TimeshiftBar
+// MARK: - 3. Sendungsinfo (InfoPanel) über der Timeshift-Leiste
 struct InfoPanelTimeshiftScreenshotView: View {
-    /// Symbolschalter wie in der App; gewählt ist „Von Anfang an“.
-    let pills = ["speaker.wave.2", "captions.bubble", "backward.end", "magnifyingglass", "gearshape"]
-    let selected = 2
+    /// Knopfreihen wie `AppModel.infoPillRows`; angehalten zeigt der mittlere Knopf „Weiter“.
+    let rows: [[String]] = [
+        ["speaker.wave.2", "captions.bubble", "gearshape"],
+        ["gobackward", "play.fill", "goforward"],
+        ["backward.end", "magnifyingglass", "calendar.day.timeline.left"]
+    ]
+    /// Gewählt: „Von Anfang an“.
+    let selected = 6
 
     var body: some View {
         ZStack {
             ScenicTVBackground(darken: 0.16)
 
-            VStack {
-                TVPanel {
-                    VStack(alignment: .leading, spacing: s(28)) {
-                        HStack(spacing: s(16)) {
-                            ForEach(0..<pills.count, id: \.self) { index in
-                                let isSelected = index == selected
-                                Image(systemName: pills[index])
-                                    .font(tvFont(26, .semibold))
-                                    .foregroundStyle(isSelected ? Color.black : uiText)
-                                    .frame(width: s(76), height: s(56))
-                                    .background(isSelected ? uiText : Color.white.opacity(0.14), in: Capsule())
-                                    .scaleEffect(isSelected ? 1.08 : 1)
-                                    .shadow(color: .black.opacity(isSelected ? 0.45 : 0), radius: 8, y: 4)
-                            }
-                            Text("Von Anfang an")
-                                .font(tvFont(24, .medium))
-                                .foregroundStyle(uiSecondary)
-                                .padding(.leading, s(8))
-                            Spacer()
-                        }
-
-                        HStack(alignment: .top, spacing: s(48)) {
-                            VStack(alignment: .leading, spacing: s(10)) {
-                                HStack(spacing: s(12)) {
-                                    ChannelEmblem(short: "ZDF", width: s(64), height: s(32))
-                                    Text("ZEITVERSETZT · 2 ZDF")
-                                        .font(tvFont(24, .semibold))
-                                        .foregroundStyle(uiSecondary)
-                                }
-                                HStack(spacing: s(16)) {
-                                    Text("20:15 – 21:45")
-                                        .font(tvFont(26, .bold))
-                                        .foregroundStyle(uiAccent)
-                                    Text("Terra X: Wunder der Erde")
-                                        .font(tvFont(38, .bold))
-                                        .lineLimit(1)
-                                }
-                                GeometryReader { geo in
-                                    ZStack(alignment: .leading) {
-                                        Capsule().fill(Color.white.opacity(0.15))
-                                        Capsule().fill(uiAccent).frame(width: geo.size.width * 0.34)
-                                    }
-                                }
-                                .frame(height: s(6))
-                                Text("Die Alpen von oben")
-                                    .font(tvFont(24, .medium))
-                                    .foregroundStyle(uiSecondary)
-                                Text("Spektakuläre Luftaufnahmen zeigen das empfindliche Ökosystem der Alpen im Wandel der Jahreszeiten. Gletscherforscher und Biologen berichten von den höchsten Gipfeln zwischen Mont Blanc und Zugspitze.")
-                                    .font(tvFont(22))
-                                    .foregroundStyle(uiSecondary)
-                                    .lineLimit(3)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                            VStack(alignment: .leading, spacing: s(8)) {
-                                Text("DANACH · Ab 21:45")
-                                    .font(tvFont(24, .semibold))
-                                    .foregroundStyle(uiSecondary)
-                                Text("heute journal")
-                                    .font(tvFont(32, .bold))
-                                Text("Nachrichten, Hintergründe und Wetter")
-                                    .font(tvFont(22))
-                                    .foregroundStyle(uiSecondary)
-                                    .lineLimit(3)
-                            }
-                            .frame(width: s(420), alignment: .leading)
-                            .padding(.leading, s(24))
-                            .overlay(alignment: .leading) { Rectangle().fill(Color.white.opacity(0.12)).frame(width: s(2)) }
-                        }
-
-                        HStack(spacing: s(20)) {
-                            Label("1920×1080 (1080i HD)", systemImage: "tv")
-                            Label("9.8 Mbit/s", systemImage: "speedometer")
-                            Label("0 Bildfehler", systemImage: "checkmark.shield")
-                            Label("Signal: 9 dB · SNR: 36 dB", systemImage: "antenna.radiowaves.left.and.right")
-                            Label("Tuner 1/4", systemImage: "cpu")
-                        }
-                        .font(tvFont(20, .medium))
-                        .foregroundStyle(uiSecondary)
-                        .padding(.top, s(4))
-
-                        Text("Links/Rechts: auswählen · Klick: Aktion ausführen · Zurück oder nach oben wischen: schließen")
-                            .font(tvFont(22))
-                            .foregroundStyle(uiSecondary)
-                    }
-                    .foregroundStyle(uiText)
-                }
-
+            VStack(spacing: 0) {
+                infoPanel
                 Spacer()
-
-                TVPanel {
-                    VStack(alignment: .leading, spacing: s(18)) {
-                        HStack {
-                            Text("2 ZDF").font(tvFont(32, .bold))
-                            Text("· Terra X: Wunder der Erde").font(tvFont(32)).lineLimit(1)
-                            Spacer()
-                            Text("Angehalten · 12:40 hinter Live")
-                                .font(tvFont(32, .bold))
-                                .foregroundStyle(uiAccent)
-                        }
-                        GeometryReader { geo in
-                            ZStack(alignment: .trailing) {
-                                Capsule().fill(Color.white.opacity(0.15))
-                                Capsule().fill(Color.white.opacity(0.5)).frame(width: geo.size.width * 0.14)
-                            }
-                        }
-                        .frame(height: s(12))
-                        Text("Play/Pause: weiter/anhalten · Links/Rechts: spulen (10 s, 30 s, 1 m, 3 m, 5 m) · rechts bis zum Ende: Live")
-                            .font(tvFont(24))
-                            .foregroundStyle(uiSecondary)
-                    }
-                    .foregroundStyle(uiText)
-                }
+                timeshiftBar
             }
-            .padding(.horizontal, safeHorizontal)
-            .padding(.vertical, safeVertical)
+            .padding(.horizontal, edgeH)
+            .padding(.vertical, edgeV)
         }
         .frame(width: width, height: height)
     }
+
+    private var infoPanel: some View {
+        VStack(alignment: .leading, spacing: s(20)) {
+            HStack(alignment: .top, spacing: s(36)) {
+                nowColumn.frame(maxWidth: .infinity, alignment: .topLeading)
+                buttonGrid
+                nextColumn.frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            HStack(spacing: s(20)) {
+                HStack(spacing: s(20)) {
+                    Label("1920×1080 (1080p)", systemImage: "tv")
+                    Label("9.8 Mbit/s", systemImage: "speedometer")
+                    Label("0 Bildfehler", systemImage: "checkmark.shield")
+                }
+                .font(tvFont(23, .medium))
+                .foregroundStyle(uiSecondary)
+                Spacer(minLength: s(16))
+                Text("Links/Rechts, Hoch/Runter: auswählen · Klick: ausführen · Zurück: schließen")
+                    .font(tvFont(23))
+                    .foregroundStyle(uiSecondary)
+            }
+            .lineLimit(1)
+        }
+        .foregroundStyle(uiText)
+        .padding(.horizontal, s(36))
+        .padding(.vertical, s(28))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { PanelBackground() }
+    }
+
+    private var nowColumn: some View {
+        VStack(alignment: .leading, spacing: s(10)) {
+            HStack(spacing: s(12)) {
+                LogoPlate(short: "ZDF", height: s(28), width: s(60))
+                Text("Zeitversetzt · 2 ZDF")
+                    .font(tvFont(24, .semibold))
+                    .foregroundStyle(uiSecondary)
+            }
+            Text("20:15 – 21:45")
+                .font(tvFont(26, .medium).monospacedDigit())
+            Text("Terra X: Wunder der Erde")
+                .font(tvFont(36, .bold))
+                .lineLimit(2)
+            ProgressLine(value: 0.16, height: s(6))
+            Text("Die Alpen von oben")
+                .font(tvFont(24, .medium))
+            Text("Spektakuläre Luftaufnahmen zeigen das empfindliche Ökosystem der Alpen im Wandel der Jahreszeiten. Gletscherforscher und Biologen berichten von den höchsten Gipfeln zwischen Mont Blanc und Zugspitze.")
+                .font(tvFont(23))
+                .foregroundStyle(uiSecondary)
+                .lineLimit(4)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var buttonGrid: some View {
+        VStack(spacing: s(16)) {
+            ForEach(0..<rows.count, id: \.self) { row in
+                HStack(spacing: s(18)) {
+                    ForEach(0..<rows[row].count, id: \.self) { column in
+                        RoundButton(icon: rows[row][column], selected: row * 3 + column == selected,
+                                    size: column == 1 ? s(84) * 1.22 : s(84))
+                    }
+                }
+            }
+            Text("Von Anfang an")
+                .font(tvFont(24, .medium))
+                .foregroundStyle(uiSecondary)
+                .frame(width: s(360))
+        }
+    }
+
+    private var nextColumn: some View {
+        VStack(alignment: .leading, spacing: s(10)) {
+            Text("Danach")
+                .font(tvFont(24, .semibold))
+                .foregroundStyle(uiSecondary)
+            Text("21:45 – 22:15")
+                .font(tvFont(26, .medium).monospacedDigit())
+            Text("heute journal")
+                .font(tvFont(36, .bold))
+            Text("Nachrichten, Hintergründe und Wetter")
+                .font(tvFont(23))
+                .foregroundStyle(uiSecondary)
+                .lineLimit(5)
+        }
+    }
+
+    /// Wie `TimeshiftBar`: Kopfzeile, Pufferleiste (90 min), Tastenhinweis.
+    private var timeshiftBar: some View {
+        VStack(alignment: .leading, spacing: s(14)) {
+            HStack(alignment: .center, spacing: s(28)) {
+                Text("2")
+                    .font(tvFont(44, .semibold).monospacedDigit())
+                LogoPlate(short: "ZDF", height: s(80), width: s(160))
+                VStack(alignment: .leading, spacing: s(4)) {
+                    Text("Terra X: Wunder der Erde")
+                        .font(tvFont(40, .semibold))
+                    Text("21:45 heute journal")
+                        .font(tvFont(30))
+                        .foregroundStyle(uiSecondary)
+                }
+                .lineLimit(1)
+                Spacer(minLength: s(24))
+                VStack(alignment: .trailing, spacing: s(4)) {
+                    Text("Angehalten · -12:40")
+                        .font(tvFont(34, .medium).monospacedDigit())
+                    Text("ZDF")
+                        .font(tvFont(24))
+                        .foregroundStyle(uiSecondary)
+                }
+            }
+            HStack(spacing: s(18)) {
+                Text("-90 min")
+                ProgressLine(value: 1 - 12.67 / 90)
+                Text("Live")
+            }
+            .font(tvFont(26).monospacedDigit())
+            Text("Play/Pause: weiter/anhalten · Links/Rechts: spulen (10 s, 30 s, 1 m, 3 m, 5 m) · Zurück: Live")
+                .font(tvFont(23))
+                .foregroundStyle(uiSecondary)
+                .lineLimit(1)
+        }
+        .foregroundStyle(uiText)
+        .padding(.horizontal, s(28))
+        .padding(.vertical, s(22))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { PanelBackground() }
+    }
 }
 
-// MARK: - 4. Mediathek-Suche („Sendung verpasst“)
+// MARK: - 4. Mediathek-Suche (`MediathekSearchResultsView`)
 struct MediathekScreenshotView: View {
     struct Item {
         let channel: String
         let topic: String
         let title: String
-        let date: String
-        let duration: String
-        let hd: Bool
-        let ut: Bool
+        let minutes: Int
         let desc: String
-        let selected: Bool
     }
 
     let items: [Item] = [
-        Item(channel: "ZDF", topic: "Terra X", title: "Wunder der Erde – Die Alpen von oben",
-             date: "30.10.2026 · 20:15 Uhr", duration: "44 Min.", hd: true, ut: true,
-             desc: "Vom Mont Blanc bis zum Großglockner: Spektakuläre Luftaufnahmen zeigen das empfindliche Ökosystem der Alpen im Wandel der Jahreszeiten.",
-             selected: true),
-        Item(channel: "ZDF", topic: "Terra X", title: "Wunder der Erde – Skandinaviens wilder Norden",
-             date: "22.10.2026 · 19:30 Uhr", duration: "43 Min.", hd: true, ut: true,
-             desc: "Zwischen Fjorden, Gletschern und Polarlichtern: Eine Reise durch die unberührten Nationalparks Norwegens und Schwedens.",
-             selected: false),
-        Item(channel: "3sat", topic: "Terra X", title: "Wunder der Erde – Unsere Meere im Wandel",
-             date: "18.10.2026 · 20:15 Uhr", duration: "45 Min.", hd: true, ut: true,
-             desc: "Meeresbiologen erforschen die Korallenriffe und Kelpwälder der Weltmeere und zeigen überraschende Anpassungsstrategien.",
-             selected: false),
-        Item(channel: "ZDFinfo", topic: "Terra X", title: "Wunder der Erde – Vulkane und Geysire auf Island",
-             date: "11.10.2026 · 21:00 Uhr", duration: "44 Min.", hd: true, ut: true,
-             desc: "Wo Feuer und Eis aufeinandertreffen: Geologen begleiten die jüngsten vulkanischen Aktivitäten auf der Reykjanes-Halbinsel.",
-             selected: false),
-        Item(channel: "ARTE", topic: "Entdeckung", title: "Die Alpen – Gipfelstürmer und Gletscherwelten",
-             date: "04.10.2026 · 20:15 Uhr", duration: "52 Min.", hd: true, ut: false,
-             desc: "Dokumentation über den hochalpinen Lebensraum und die Auswirkungen des Klimawandels auf die europäischen Gebirgsflüsse.",
-             selected: false)
+        Item(channel: "ZDF", topic: "Terra X", title: "Wunder der Erde – Die Alpen von oben", minutes: 44,
+             desc: "Vom Mont Blanc bis zum Großglockner: Spektakuläre Luftaufnahmen zeigen das empfindliche Ökosystem der Alpen im Wandel der Jahreszeiten."),
+        Item(channel: "ZDF", topic: "Terra X", title: "Wunder der Erde – Skandinaviens wilder Norden", minutes: 43,
+             desc: "Zwischen Fjorden, Gletschern und Polarlichtern: Eine Reise durch die unberührten Nationalparks Norwegens und Schwedens."),
+        Item(channel: "3sat", topic: "Terra X", title: "Wunder der Erde – Unsere Meere im Wandel", minutes: 45,
+             desc: "Meeresbiologen erforschen die Korallenriffe und Kelpwälder der Weltmeere und zeigen überraschende Anpassungsstrategien."),
+        Item(channel: "ZDFinfo", topic: "Terra X", title: "Wunder der Erde – Vulkane und Geysire auf Island", minutes: 44,
+             desc: "Wo Feuer und Eis aufeinandertreffen: Geologen begleiten die jüngsten vulkanischen Aktivitäten auf der Reykjanes-Halbinsel."),
+        Item(channel: "ARTE", topic: "Entdeckung", title: "Die Alpen – Gipfelstürmer und Gletscherwelten", minutes: 52,
+             desc: "Dokumentation über den hochalpinen Lebensraum und die Auswirkungen des Klimawandels auf die europäischen Gebirgsflüsse.")
     ]
+    let selected = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: s(16)) {
             HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: s(4)) {
                     Text("In der Mediathek gefunden")
-                        .font(.system(size: 34, weight: .heavy))
+                        .font(tvFont(36, .heavy))
                         .foregroundStyle(uiText)
-                    Text("Suchbegriff: „Terra X: Wunder der Erde“  ·  5 passende Sendungen (MediathekViewWeb)")
-                        .font(.system(size: 18, weight: .medium))
+                    Text("Suchbegriff: „Terra X: Wunder der Erde“")
+                        .font(tvFont(22))
                         .foregroundStyle(uiSecondary)
                 }
                 Spacer()
                 Text("Schließen")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(tvFont(22, .semibold))
                     .foregroundStyle(uiText)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 10)
-                    .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .padding(.horizontal, s(28))
+                    .padding(.vertical, s(12))
+                    .background(Color.white.opacity(0.10), in: Capsule())
             }
+            .padding(.horizontal, s(32))
+            .padding(.top, s(24))
 
-            VStack(spacing: 12) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 10) {
-                            BadgePill(text: item.channel, fg: Color(red: 0.04, green: 0.08, blue: 0.14), bg: uiAccent, size: 13)
-                            Text("\(item.topic)  ·  \(item.date)  ·  \(item.duration)")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(uiSecondary)
-                            Spacer()
-                            if item.hd {
-                                BadgePill(text: "HD", size: 12)
-                            }
-                            if item.ut {
-                                BadgePill(text: "UT", fg: uiText, bg: Color.white.opacity(0.14), size: 12)
-                            }
-                        }
-                        Text(item.title)
-                            .font(.system(size: 21, weight: .bold))
-                            .foregroundStyle(uiText)
-                        Text(item.desc)
-                            .font(.system(size: 15))
-                            .foregroundStyle(uiSecondary)
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 16)
-                    .background(
-                        item.selected ? epgTileSelected : epgTile,
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(item.selected ? uiAccent : Color.white.opacity(0.10), lineWidth: item.selected ? 2 : 1)
-                    )
+            VStack(spacing: s(8)) {
+                ForEach(0..<items.count, id: \.self) { index in
+                    row(items[index], isSelected: index == selected)
                 }
             }
+            .padding(.horizontal, s(24))
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 56)
-        .padding(.vertical, 42)
+        .padding(.horizontal, edgeH)
+        .padding(.vertical, edgeV)
         .frame(width: width, height: height)
-        .background(Color(red: 0.04, green: 0.07, blue: 0.12))
+        .background(Color(red: 0.06, green: 0.07, blue: 0.09))
+    }
+
+    private func row(_ item: Item, isSelected: Bool) -> some View {
+        HStack(spacing: s(16)) {
+            VStack(alignment: .leading, spacing: s(6)) {
+                HStack {
+                    Text(item.channel)
+                        .font(tvFont(20, .bold))
+                        .foregroundStyle(isSelected ? Color.black : uiAccent)
+                    Text("· \(item.topic)")
+                        .font(tvFont(20))
+                        .foregroundStyle(isSelected ? Color.black.opacity(0.7) : uiSecondary)
+                    Spacer()
+                    Text("\(item.minutes) Min.")
+                        .font(tvFont(18, .medium))
+                        .foregroundStyle(isSelected ? Color.black.opacity(0.7) : uiSecondary)
+                }
+                Text(item.title)
+                    .font(tvFont(26, .semibold))
+                    .foregroundStyle(isSelected ? Color.black : uiText)
+                Text(item.desc)
+                    .font(tvFont(20))
+                    .foregroundStyle(isSelected ? Color.black.opacity(0.8) : uiSecondary)
+                    .lineLimit(2)
+            }
+            if isSelected {
+                Image(systemName: "play.fill")
+                    .font(tvFont(24))
+                    .foregroundStyle(Color.black)
+                    .padding(.leading, s(8))
+            }
+        }
+        .padding(.horizontal, s(20))
+        .padding(.vertical, s(14))
+        .background(isSelected ? uiText : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: s(14)))
+        .overlay(
+            RoundedRectangle(cornerRadius: s(14))
+                .stroke(isSelected ? Color.clear : Color.white.opacity(0.12), lineWidth: 1)
+        )
     }
 }
 
