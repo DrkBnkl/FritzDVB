@@ -683,7 +683,9 @@ final class AppModel: ObservableObject {
     /// (nur mit Timeshift); „Von Anfang an“, Mediathek, Programmübersicht.
     var infoPillRows: [[InfoPill]] {
         var rows: [[InfoPill]] = [[.audio, .subtitle, .settings]]
-        if player.canTimeshift || player.isTimeshifted {
+        // Nicht erst mit der ersten Mitschnittdatei: Sonst rutschte die Auswahl auf einen anderen Knopf,
+        // sobald die Reihe erscheint.
+        if player.offersTimeshift || player.isTimeshifted {
             rows.append([.rewind, .playPause, .forward])
         }
         var extras: [InfoPill] = []
@@ -757,6 +759,15 @@ final class AppModel: ObservableObject {
         case .digit, .pageUp, .pageDown, .swipeDown: break
         }
     }
+
+    #if os(macOS)
+    /// Einfacher Klick ins Bild: immer die Senderliste, auch zeitversetzt (anders als Esc).
+    func pictureClicked() {
+        guard case .ready = loadState, isPlainLiveView else { return }
+        keyHelpVisible = false
+        openChannelList()
+    }
+    #endif
 
     /// Zurück-Taste im Live-Bild: Ziel laut Einstellung.
     func openChannelList() {
