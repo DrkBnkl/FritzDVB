@@ -8,6 +8,9 @@ set -e
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT_DIR"
 
+source "$PROJECT_DIR/scripts/build-lock.zsh"
+acquire_build_lock || { echo "❌ Ein anderer Build läuft gerade. Bitte später erneut starten." >&2; exit 1; }
+
 echo "=== FritzTV Apple TV Deployment ==="
 
 # Team für die Signatur: aus der Umgebung oder automatisch aus der in Xcode angemeldeten
@@ -148,6 +151,14 @@ echo "✔ Build erfolgreich: $APP_PATH"
 if [[ -n "$DEVICE_ID" ]]; then
     echo "→ Installiere auf Apple TV ($DEVICE_ID)..."
     xcrun devicectl device install app --device "$DEVICE_ID" "$APP_PATH"
+    # Profile der installierten App merken: Danach richtet renew-tvos.sh die Restlaufzeit.
+    # Der Build-Ordner taugt dafür nicht, er kann neuer sein als die App auf dem Gerät.
+    INSTALLED_DIR="$BUILD_DIR/installed"
+    rm -rf "$INSTALLED_DIR"
+    mkdir -p "$INSTALLED_DIR"
+    for BUNDLE in "$APP_PATH" "$APP_PATH"/PlugIns/*.appex(N); do
+        cp "$BUNDLE/embedded.mobileprovision" "$INSTALLED_DIR/$(basename "$BUNDLE").mobileprovision"
+    done
     echo "✔ Erfolgreich auf Apple TV installiert! Einstellungen bleiben erhalten."
     echo "Hinweis: Mit kostenloser Apple-ID ist die Signatur 7 Tage gültig."
 else

@@ -8,6 +8,9 @@ set -e
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT_DIR"
 
+source "$PROJECT_DIR/scripts/build-lock.zsh"
+acquire_build_lock || { echo "❌ Ein anderer Build läuft gerade. Bitte später erneut starten." >&2; exit 1; }
+
 echo "=== FritzRadio macOS Build & Installation ==="
 
 if command -v xcodegen &> /dev/null; then
