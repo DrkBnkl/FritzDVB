@@ -193,6 +193,13 @@ final class PlayerController: ObservableObject {
     /// (unabhängig von den Zeitstempeln im TS-Strom).
     private var replayAnchor: (fileSeconds: Double, at: Date, paused: Bool) = (0, .distantPast, true)
     private var replaySeekPending: Double?
+    /// Versuche für den ausstehenden Sprung; VLC verwirft ihn, wenn er zu früh kommt.
+    private var replaySeekAttempts = 0
+    private static let maxReplaySeekAttempts = 6
+    private var recordingDetectedAt = Date.distantPast
+    private static let recordingSettleTime: TimeInterval = 1
+    /// So lange bleibt das Standbild nach dem Weiterspielen stehen.
+    private static let freezeRunUp: TimeInterval = 1.2
     private var replayPausePending = false
     private var replayTracksSynced = false
     private var replayOpenedAt = Date.distantPast
@@ -201,7 +208,11 @@ final class PlayerController: ObservableObject {
     /// übernimmt die Wiedergabe aus dem Puffer ab `at`.
     private var pendingPause: (at: Date, wantsPlay: Bool)?
     private var freezeTask: Task<Void, Never>?
+    /// Standbild angefordert; ohne Erfolg versucht `pollTimeshift` es erneut.
+    private var freezeRequested = false
     private var freezeResolvedAt = Date.distantPast
+    /// Seit wann der Mitschnitt an der gewünschten Stelle Bild zeigt (Sprung ausgeführt).
+    private var replayPositionedAt: Date?
     /// Längste Wartezeit auf die Mitschnittdatei, bevor die vorgemerkte Pause verworfen wird.
     private static let pendingPauseTimeout: TimeInterval = 60
 
@@ -296,7 +307,8 @@ final class PlayerController: ObservableObject {
         monitorTask?.cancel()
         endLiveRecording()
         wasPlaying = false
-        if !(preserveTimeshift && isReplaying) {
+        // Auch eine vorgemerkte Pause übersteht das Neuverbinden: Sonst liefe die Sendung mit Ton weiter.
+        if !(preserveTimeshift && isTimeshifted) {
             stopReplay()
         }
         mediaPlayer.audio?.isMuted = true
@@ -445,12 +457,12 @@ final class PlayerController: ObservableObject {
                 selectPreferredAudioTrack()
                 // Die Tonverzögerung greift erst, wenn eine Tonspur aktiv ist (getrennt für AC3/Stereo).
                 applyAudioDelay()
-                if !isReplaying {
+                if !isTimeshifted {
                     // Entmuten erst nach Spurwahl und einer kurzen Einpendelzeit (200 ms),
                     // damit unvollständige Audio-Frames zu Beginn und der Spurwechsel nicht krächzen/knacken.
                     Task { @MainActor [weak self] in
                         try? await Task.sleep(for: .milliseconds(200))
-                        guard let self, self.wasPlaying, !self.isReplaying else { return }
+                        guard let self, self.wasPlaying, !self.isTimeshifted else { return }
                         self.mediaPlayer.audio?.isMuted = false
                     }
                 }
@@ -777,7 +789,8 @@ final class PlayerController: ObservableObject {
     /// Alle abspielbaren Abschnitte in zeitlicher Reihenfolge.
     private var availableSegments: [RecordingSegment] {
         var all = endedSegments
-        if let live = liveSegment,
+        // VLC schreibt beim Anlegen erst seinen Vorpuffer weg; vorher geöffnet, wäre die Datei zu kurz.
+        if let live = liveSegment, Date().timeIntervalSince(recordingDetectedAt) > Self.recordingSettleTime,
            TimeshiftBufferManager.shared.fileSize(at: live.url) > Self.minimumPlayableBytes {
             all.append(live)
         }
@@ -888,6 +901,7 @@ final class PlayerController: ObservableObject {
         let manager = TimeshiftBufferManager.shared
         if let url = manager.latestRecordingURL(excluding: retiredPaths), manager.fileSize(at: url) > 0 {
             recordingURL = url
+            recordingDetectedAt = Date()
             DebugLog.log("Timeshift-Mitschnittdatei erkannt: \(url.lastPathComponent)")
         }
     }
@@ -913,6 +927,9 @@ final class PlayerController: ObservableObject {
 
     var isTimeshifted: Bool { isReplaying || pendingPause != nil }
 
+    /// Timeshift ist eingeschaltet und der Speicher reicht, auch wenn die erste Datei noch fehlt.
+    var offersTimeshift: Bool { options?.timeshift == true && recordingLimit > 0 }
+
     private var showsPaused: Bool {
         (isReplaying && replayAnchor.paused) || pendingPause?.wantsPlay == false
     }
@@ -932,22 +949,21 @@ final class PlayerController: ObservableObject {
     }
 
     func togglePause() {
-        if pendingPause != nil, canTimeshift {
-            resolvePendingPause()
-        }
+        resolvePendingPauseIfReady()
         if let pending = pendingPause {
             // Datei fehlt noch: Wunsch merken, das Standbild bleibt bis zur Übernahme stehen.
             let wantsPlay = !pending.wantsPlay
             pendingPause?.wantsPlay = wantsPlay
             waitingForBuffer = wantsPlay
             pausedSince = wantsPlay ? nil : Date()
-            status = wantsPlay ? .playing : .paused
+            // Beim Neuverbinden bleibt die Verbindungsmeldung stehen.
+            if wasPlaying { status = wantsPlay ? .playing : .paused }
         } else if isReplaying {
             if replayAnchor.paused {
                 replayAnchor = (replayPosition, Date(), false)
                 pausedSince = nil
                 replayPausePending = false
-                replayPlayer.audio?.isMuted = false
+                replayPlayer.audio?.isMuted = replaySeekPending != nil
                 replayPlayer.play()
                 status = .playing
             } else {
@@ -982,16 +998,26 @@ final class PlayerController: ObservableObject {
         pausedSince = now
         mediaPlayer.audio?.isMuted = true
         status = .paused
+        freezeRequested = false
         captureFreezeFrame()
         DebugLog.log("Timeshift: angehalten vor der ersten Mitschnittdatei, Standbild bis zur Übernahme")
     }
 
     private func captureFreezeFrame() {
         freezeTask?.cancel()
-        guard channel?.kind != .radio else { return }
+        // Ohne Videoausgabe (Radio, oder der Ton ist vor dem ersten Bild da) gibt es kein Standbild.
+        // Kommt das Bild später, holt `pollTimeshift` das Standbild nach.
+        guard channel?.kind != .radio, !awaitingFirstPicture,
+              mediaPlayer.hasVideoOut, mediaPlayer.videoSize.width > 0 else { return }
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("fritztv-standbild-\(UUID().uuidString).png")
-        mediaPlayer.saveVideoSnapshot(at: url.path, withWidth: 0, andHeight: 0)
+        // VLCKit löst eine Objective-C-Ausnahme aus, wenn die Videoausgabe gerade fehlt.
+        let player = mediaPlayer
+        guard SafeObjCExecute({ player.saveVideoSnapshot(at: url.path, withWidth: 0, andHeight: 0) }) else {
+            DebugLog.log("Timeshift: kein Standbild, Videoausgabe fehlt")
+            return
+        }
+        freezeRequested = true
         freezeTask = Task { @MainActor [weak self] in
             defer { try? FileManager.default.removeItem(at: url) }
             for _ in 0..<60 {
@@ -1006,10 +1032,10 @@ final class PlayerController: ObservableObject {
                 self.freezeFrame = image
                 return
             }
+            self?.freezeRequested = false
         }
     }
 
-    /// Mitschnittdatei ist da: vorgemerkte Pause in die Wiedergabe aus dem Puffer überführen.
     /// Seitenverhältnis des Live-Bilds laut Videospur (Breite × Bildpunktverhältnis ÷ Höhe).
     private var liveDisplayAspect: CGFloat? {
         guard let tracks = mediaPlayer.media?.tracksInformation as? [[String: Any]],
@@ -1024,6 +1050,13 @@ final class PlayerController: ObservableObject {
         return sarNum > 0 && sarDen > 0 ? width * sarNum / (height * sarDen) : width / height
     }
 
+    /// Vor Pause und Sprüngen: Liegt die Datei schon vor, zuerst die vorgemerkte Pause übernehmen.
+    /// Sonst holte `pollTimeshift` sie danach nach und machte den Sprung rückgängig.
+    private func resolvePendingPauseIfReady() {
+        if pendingPause != nil, canTimeshift { resolvePendingPause() }
+    }
+
+    /// Mitschnittdatei ist da: vorgemerkte Pause in die Wiedergabe aus dem Puffer überführen.
     private func resolvePendingPause() {
         guard let pending = pendingPause else { return }
         pendingPause = nil
@@ -1046,6 +1079,7 @@ final class PlayerController: ObservableObject {
     private var jumpFeedbackTask: Task<Void, Never>?
 
     func jumpProgressive(forward: Bool) {
+        resolvePendingPauseIfReady()
         let step = ProgressiveJump.nextStep(
             forward: forward,
             lastPressAt: &lastJumpPressAt,
@@ -1073,6 +1107,7 @@ final class PlayerController: ObservableObject {
     }
 
     func jump(seconds: Int) {
+        resolvePendingPauseIfReady()
         let step = Double(seconds)
         if isReplaying, let segment = replaySegment {
             let target = segment.startedAt.addingTimeInterval(replayPosition + step)
@@ -1098,6 +1133,7 @@ final class PlayerController: ObservableObject {
             goLive()
             return
         }
+        resolvePendingPauseIfReady()
         let target = Date().addingTimeInterval(-seconds)
         replay(atWallClock: target, paused: isReplaying ? replayAnchor.paused : false)
     }
@@ -1138,8 +1174,10 @@ final class PlayerController: ObservableObject {
     }
 
     private func seekWithinReplay(to target: Double) {
+        freezeFrame = nil
         if replaySeekPending != nil {
             replaySeekPending = target
+            replaySeekAttempts = 0
         } else {
             let delta = target - replayPosition
             if delta < 0 {
@@ -1154,6 +1192,7 @@ final class PlayerController: ObservableObject {
     private func openReplay(segment: RecordingSegment, position: Double, paused: Bool) {
         guard let options else { return }
         if isReplaying {
+            freezeFrame = nil
             replayPlayer.stop()
         }
         let media = VLCMedia(url: segment.url)
@@ -1165,15 +1204,18 @@ final class PlayerController: ObservableObject {
         replayPlayer.media = media
         replayPlayer.setDeinterlaceFilter(Self.deinterlaceFilter(options: options, isSD: channel?.isHD == false))
         mediaPlayer.audio?.isMuted = true
-        replayPlayer.audio?.isMuted = paused
+        // Stumm bis zur gewünschten Stelle, sonst ist kurz der Anfang der Datei zu hören.
+        replayPlayer.audio?.isMuted = paused || position > 0.5
         replayPlayer.play()
         applyVolume()
         replaySegment = segment
         replayAnchor = (position, Date(), paused)
         replaySeekPending = position > 0.5 ? position : nil
+        replaySeekAttempts = 0
         replayPausePending = paused
         replayTracksSynced = false
         replayOpenedAt = Date()
+        replayPositionedAt = nil
         pausedSince = paused ? (pausedSince ?? Date()) : nil
         isReplaying = true
         status = paused ? .paused : .playing
@@ -1219,9 +1261,14 @@ final class PlayerController: ObservableObject {
         detectRecordingFile()
 
         if let pending = pendingPause {
+            // VLC legt die Tonausgabe gelegentlich neu an: stumm halten, solange das Standbild steht.
+            mediaPlayer.audio?.isMuted = true
+            if freezeFrame == nil, !freezeRequested { captureFreezeFrame() }
+            // Nach einem Neuverbinden beginnt der Mitschnitt und damit die Wartezeit von vorn.
+            let waitingSince = max(pending.at, recordingStartedAt ?? pending.at)
             if !availableSegments.isEmpty {
                 resolvePendingPause()
-            } else if Date().timeIntervalSince(pending.at) > Self.pendingPauseTimeout {
+            } else if Date().timeIntervalSince(waitingSince) > Self.pendingPauseTimeout {
                 DebugLog.log("Timeshift: keine Mitschnittdatei, vorgemerkte Pause verworfen")
                 stopReplay()
                 showFeedback("Timeshift nicht verfügbar")
@@ -1232,9 +1279,17 @@ final class PlayerController: ObservableObject {
             mediaPlayer.audio?.isMuted = true
             let hasReplayVideo = replayPlayer.hasVideoOut || replayPlayer.videoSize.width > 0
             let hasReplayMedia = hasReplayVideo || replayPlayer.numberOfAudioTracks > 0
-            // Standbild der vorgemerkten Pause erst entfernen, wenn der Mitschnitt Bild zeigt.
-            if freezeFrame != nil, hasReplayVideo || Date().timeIntervalSince(freezeResolvedAt) > 4 {
-                freezeFrame = nil
+            // Standbild der vorgemerkten Pause erst entfernen, wenn der Mitschnitt die Pausenstelle
+            // zeigt; direkt nach dem Öffnen steht dort noch der Anfang der Datei. Angehalten bleibt es
+            // stehen: Nach dem Sprung ist das Pufferbild bis zum nächsten Vollbild unvollständig.
+            if freezeFrame != nil {
+                // Auch nach dem Weiterspielen deckt es den Anlauf bis zum ersten Vollbild ab.
+                let settled = replayPositionedAt.map {
+                    !replayAnchor.paused && Date().timeIntervalSince(max($0, replayAnchor.at)) > Self.freezeRunUp
+                }
+                if settled ?? (Date().timeIntervalSince(freezeResolvedAt) > 6) {
+                    freezeFrame = nil
+                }
             }
 
             if replayPlayer.isPlaying && hasReplayMedia {
@@ -1250,19 +1305,30 @@ final class PlayerController: ObservableObject {
                     applyAudioDelay()
                 }
                 // Bei MPEG-TS greift ein Sprung erst, nachdem VLC PMT und PCR-PID gelesen hat.
-                if let targetSeconds = replaySeekPending {
-                    replaySeekPending = nil
-                    var targetMs = Int32(targetSeconds * 1000)
+                // Ein zu früher Sprung geht verloren: anhand der gemeldeten Position prüfen und wiederholen.
+                if replaySeekPending != nil {
+                    var targetMs = Int32(replayPosition * 1000)
                     let knownLengthMs = replayPlayer.media?.length.intValue ?? 0
-                    if knownLengthMs > 500 {
+                    // Nur knapp hinter dem Ende begrenzen: Eine viel zu kurze Länge ist noch nicht aktuell.
+                    if knownLengthMs > 500, targetMs < knownLengthMs + 3000 {
                         targetMs = min(targetMs, knownLengthMs - 500)
                     }
-                    if targetMs > 0 {
+                    let reachedMs = replayPlayer.time.intValue
+                    let reached = replaySeekAttempts > 0 && abs(reachedMs - targetMs) < 2500
+                    if reached || targetMs <= 0 || replaySeekAttempts >= Self.maxReplaySeekAttempts {
+                        DebugLog.log("Timeshift: Sprung auf \(targetMs) ms, Position \(reachedMs) ms, Länge \(knownLengthMs) ms, Versuche \(replaySeekAttempts)")
+                        replaySeekPending = nil
+                        if !replayAnchor.paused { replayPlayer.audio?.isMuted = false }
+                    } else {
+                        replaySeekAttempts += 1
                         replayPlayer.time = VLCTime(int: targetMs)
                     }
                 }
-                // Angehalten starten: erst pausieren, wenn wirklich Bild (bzw. bei Radio Ton) anliegt.
-                let readyToPause = channel?.kind == .radio ? hasReplayMedia : hasReplayVideo
+                if hasReplayVideo, replaySeekPending == nil, replayPositionedAt == nil { replayPositionedAt = Date() }
+                // Angehalten starten: erst pausieren, wenn wirklich Bild (bzw. bei Radio Ton) anliegt
+                // und der Sprung angekommen ist.
+                let readyToPause = replaySeekPending == nil
+                    && (channel?.kind == .radio ? hasReplayMedia : hasReplayVideo)
                 if replayPausePending && readyToPause {
                     replayPausePending = false
                     replayPlayer.audio?.isMuted = true
