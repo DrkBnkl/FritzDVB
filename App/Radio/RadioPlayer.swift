@@ -27,7 +27,7 @@ final class RadioPlayer: ObservableObject {
 
     /// Ohne Ton nach dieser Zeit gilt eine Variante als tot.
     private static let connectTimeout: TimeInterval = 10
-    /// Läuft die Wiedergabezeit so lange nicht weiter, wird neu verbunden.
+    /// Läuft der Ton so lange nicht weiter, wird neu verbunden.
     private static let stallTimeout: TimeInterval = 8
     /// Neue Verbindungsversuche nach einem Abriss, bevor der Sender als gestört gilt.
     private static let maxReconnects = 3
@@ -56,8 +56,7 @@ final class RadioPlayer: ObservableObject {
     private var silent: [Channel] = []
     private var reconnects = 0
     private var openedAt = Date()
-    private var lastTime: Int32 = 0
-    private var lastTimeChange = Date()
+    private var progress = AudioProgress(startedAt: Date())
     private var monitorTask: Task<Void, Never>?
     /// Gelesene Bytes über die letzten Sekunden, für die geschätzte Bitrate.
     private var byteSamples: [(date: Date, bytes: Int)] = []
@@ -147,8 +146,7 @@ final class RadioPlayer: ObservableObject {
         mediaPlayer.play()
         applyVolume()
         openedAt = Date()
-        lastTime = 0
-        lastTimeChange = Date()
+        progress = AudioProgress(startedAt: openedAt)
         status = .connecting
         audioFormat = nil
         byteSamples = []
@@ -169,15 +167,12 @@ final class RadioPlayer: ObservableObject {
         let state = mediaPlayer.state
         let broken = state == .error || state == .ended || state == .stopped
         let now = Date()
-        let time = mediaPlayer.time.intValue
-        if time != lastTime {
-            lastTime = time
-            lastTimeChange = now
-        }
+        progress.update(time: Int(mediaPlayer.time.intValue),
+                        playedBuffers: Int(mediaPlayer.media?.statistics.playedAudioBuffers ?? 0), now: now)
 
         switch status {
         case .connecting:
-            if mediaPlayer.isPlaying, mediaPlayer.numberOfAudioTracks > 0, time > 0 {
+            if mediaPlayer.isPlaying, mediaPlayer.numberOfAudioTracks > 0, progress.hasAudio {
                 status = .playing
                 applyVolume()
                 radioLog.notice("Ton da nach \(now.timeIntervalSince(self.openedAt), format: .fixed(precision: 1)) s")
@@ -192,7 +187,7 @@ final class RadioPlayer: ObservableObject {
             }
         case .playing:
             updateAudioFormat(now: now)
-            guard broken || now.timeIntervalSince(lastTimeChange) > Self.stallTimeout else { return }
+            guard broken || progress.stalledSeconds(now: now) > Self.stallTimeout else { return }
             // Abriss (Box neu gestartet, WLAN weg, Tuner entzogen): dieselbe Variante erneut, dann aufgeben.
             reconnects += 1
             radioLog.notice("Ton abgerissen, Versuch \(self.reconnects)")
