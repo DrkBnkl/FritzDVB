@@ -97,9 +97,7 @@ struct RootView: View {
                             singleClickTask = Task { @MainActor in
                                 try? await Task.sleep(for: .milliseconds(200))
                                 guard !Task.isCancelled else { return }
-                                if model.overlay == .none {
-                                    model.handle(.back)
-                                }
+                                model.pictureClicked()
                             }
                         }
                         .contextMenu {

@@ -45,6 +45,9 @@ if [[ -n "$NOTES" ]]; then
         || fail "$TAG ist nicht neuer als $LATEST."
 fi
 
+source "$PROJECT_DIR/scripts/build-lock.zsh"
+acquire_build_lock || fail "Ein anderer Build läuft gerade. Bitte später erneut starten."
+
 echo "→ Teste FritzTVKit..."
 swift test --package-path FritzTVKit --quiet
 

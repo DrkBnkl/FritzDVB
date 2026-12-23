@@ -2,7 +2,7 @@
 # renew-tvos.sh
 # Hält die Signatur von FritzTV auf dem Apple TV gültig.
 # Mit kostenloser Apple-ID gilt ein Profil nur 7 Tage. Das Skript prüft die Restlaufzeit der
-# zuletzt gebauten App und baut und installiert sie rechtzeitig neu (über deploy-tvos.sh).
+# zuletzt installierten App und baut und installiert sie rechtzeitig neu (über deploy-tvos.sh).
 #
 #   ./scripts/renew-tvos.sh                    prüfen, bei weniger als 3 Tagen Restlaufzeit erneuern
 #   ./scripts/renew-tvos.sh --force            sofort erneuern
@@ -19,6 +19,8 @@ export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SCRIPT="$PROJECT_DIR/scripts/renew-tvos.sh"
 APP="$PROJECT_DIR/build/tvos/DerivedData/Build/Products/Release-appletvos/FritzTV.app"
+# Von deploy-tvos.sh nach jeder erfolgreichen Installation abgelegt.
+INSTALLED="$PROJECT_DIR/build/tvos/installed"
 MIN_DAYS=3
 INTERVAL=21600
 LABEL="de.home.fritztv.renew"
@@ -40,10 +42,11 @@ profile_expiry() {
     [[ -n "$d" ]] && date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$d" +%s 2>/dev/null || echo 0
 }
 
-# Frühester Ablauf über App und Erweiterungen (Top Shelf hat ein eigenes Profil).
+# Frühester Ablauf über App und Erweiterungen (Top Shelf hat ein eigenes Profil), gelesen aus den
+# Profilen der installierten App; 0, wenn keine Installation bekannt ist.
 app_expiry() {
     local earliest=0 e p
-    for p in "$APP/embedded.mobileprovision" "$APP"/PlugIns/*.appex/embedded.mobileprovision(N); do
+    for p in "$INSTALLED"/*.mobileprovision(N); do
         e=$(profile_expiry "$p")
         [[ $e -eq 0 ]] && { echo 0; return; }
         [[ $earliest -eq 0 || $e -lt $earliest ]] && earliest=$e
@@ -113,7 +116,7 @@ uninstall_agent() {
 mkdir -p "$LOGDIR"
 now=$(date +%s)
 exp=$(app_expiry)
-left=$(( (exp - now) / 3600 ))
+left=$(( exp > 0 ? (exp - now) / 3600 : 0 ))
 
 FORCE=0
 case "${1:-}" in
@@ -121,7 +124,7 @@ case "${1:-}" in
     --uninstall-agent) uninstall_agent; exit 0 ;;
     --status)
         if [[ $exp -eq 0 ]]; then
-            echo "Kein signierter Build gefunden: $APP"
+            echo "Keine Installation bekannt: $INSTALLED"
         else
             echo "Signatur gültig bis $(date -r $exp '+%F %H:%M') (noch $left h)"
         fi
@@ -136,14 +139,12 @@ if [[ $FORCE -eq 0 && $left -gt $(( MIN_DAYS * 24 )) ]]; then
     exit 0
 fi
 
-# Nur ein Lauf gleichzeitig (XcodeGen und xcodebuild vertragen keinen zweiten daneben).
-LOCK="$PROJECT_DIR/build/.renew-tvos.lock"
-mkdir -p "$PROJECT_DIR/build"
-if ! mkdir "$LOCK" 2>/dev/null; then
-    log "übersprungen: anderer Lauf aktiv"
+# Nicht neben einem anderen Build (auch einem von Hand gestarteten) laufen.
+source "$PROJECT_DIR/scripts/build-lock.zsh"
+if ! acquire_build_lock; then
+    log "übersprungen: anderer Build aktiv"
     exit 0
 fi
-trap 'rmdir "$LOCK" 2>/dev/null' EXIT
 
 log "Erneuern nötig (Restlaufzeit $left h, erzwungen: $FORCE)"
 remove_old_profiles
